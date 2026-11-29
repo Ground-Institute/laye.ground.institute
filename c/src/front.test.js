@@ -8,13 +8,13 @@ const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
 
 test("at laye's name, everything is handed on as it came, who administers it too", () => {
-  for (const path of ["/", "/laye/administrator/teranos", "/laye/me", "/laye/passkey/signin/begin", "/auth/token", "/laye/invitations", "/health", "/peer"]) {
+  for (const path of ["/", "/laye/administrator/sbvh", "/laye/me", "/laye/passkey/signin/begin", "/auth/token", "/laye/invitations", "/health", "/peer"]) {
     assert.equal(handedOn(at(`https://laye.ground.institute${path}`), LAYE), true, path);
   }
 });
 
 test("at its own name, C is the peer it always was", () => {
-  for (const path of ["/", "/health", "/peer", "/laye/administrator/teranos", "/laye/me"]) {
+  for (const path of ["/", "/health", "/peer", "/laye/administrator/sbvh", "/laye/me"]) {
     assert.equal(handedOn(at(`https://c.sbvh.nl${path}`), LAYE), false, path);
   }
 });
