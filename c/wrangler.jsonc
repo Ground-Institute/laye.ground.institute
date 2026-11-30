@@ -32,6 +32,10 @@
     // 「[Fable 5.2] laye's own name. A request that reaches C for it, and that C holds no」
     // 「[Fable 5.2] answer to, is handed on to the laye behind C (src/front.js).」
     "LAYE": "laye.ground.institute",
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] The layes that ask C first, by the name a key signs for there: q's laye」
+    // 「[Opus 5.5] hands C a key's request as it was signed (Ground-Institute/laye c_first.rs).」
+    "SIGNED_AT_TOO": "api.q.sbvh.nl",
     // "ok, i agree with the plan"
     // 「[Opus 5.5] The keys whose signature admits a session's key at C, as laye's settings」
     // 「[Opus 5.5] on q and l name them: ~/.qntx/key, the key the person said yes to.」
