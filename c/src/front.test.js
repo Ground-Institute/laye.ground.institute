@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOfC, handedOn } from "./front.js";
+import { askedOfC, handedOn, merged } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -40,6 +40,22 @@ test("what is said to a name is asked of C first, and nothing else is", () => {
   ]) {
     assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
   }
+});
+
+test("what waits on a person, and their press on it, is asked of C first", () => {
+  const laye = (path) => at(`https://laye.ground.institute${path}`);
+  assert.equal(askedOfC(laye("/laye/collected"), "GET"), true);
+  for (const path of ["/laye/collected/act", "/laye/collected/release", "/api/laye/collected/hold", "/laye/collected/edit"]) {
+    assert.equal(askedOfC(laye(path), "POST"), true, path);
+  }
+  for (const [path, method] of [["/laye/collected/watch", "GET"], ["/laye/collected/said", "POST"], ["/laye/collected/burn", "POST"]]) {
+    assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
+  }
+});
+
+test("what waits is shown whole: C's and the laye behind C's", () => {
+  assert.deepEqual(merged({ collected: [{ did: "a" }] }, { collected: [{ did: "b" }] }), { collected: [{ did: "a" }, { did: "b" }] });
+  assert.deepEqual(merged({ collected: [] }, { error: "down" }), { collected: [] });
 });
 
 test("a C that is told no name for laye hands nothing on", () => {

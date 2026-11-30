@@ -11,7 +11,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, askedOfC, handedOn } from "./front.js";
+import { HANDS_ON, askedOfC, handedOn, merged } from "./front.js";
 
 const options = (env) => ({
   dsn: env.SENTRY_DSN,
@@ -48,6 +48,14 @@ export default Sentry.withSentry(options, {
       if (askedOfC(url, request.method)) {
         const asIt = request.clone();
         const answered = await peer.fetch(request);
+        // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
+        if (request.method === "GET" && url.pathname === "/laye/collected") {
+          const behind = await fetch(asIt);
+          // C not answering is no reason to show the person less than they saw before.
+          if (!answered.ok) return behind;
+          if (!behind.ok) return answered;
+          return Response.json(merged(await answered.json(), await behind.json()));
+        }
         if (!answered.headers.has(HANDS_ON)) return answered;
         return fetch(asIt);
       }

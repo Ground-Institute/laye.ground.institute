@@ -20,12 +20,31 @@ export function handedOn(url, laye) {
 // 「[Opus 5.5] (src/said.rs). What C answers with HANDS_ON goes on as it came.」
 export const HANDS_ON = "x-c-hands-on";
 
+// What a person does with what waits for an agent.
+const ACTS = ["release", "hold", "later", "cancel", "edit"];
+
+// 「[Opus 5.5] While what waits on a person is kept both at C and at the laye behind it,」
+// 「[Opus 5.5] the person is shown both: C's and that laye's, each answered whole.」
+export function merged(atC, behind) {
+  const of = (answer) => (answer && Array.isArray(answer.collected) ? answer.collected : []);
+  return { collected: [...of(atC), ...of(behind)] };
+}
+
 export function askedOfC(url, method) {
   const path = url.pathname;
   // "ok, i agree with the plan"
   // 「[Opus 5.5] A session admitted, and the name it takes, are C's to keep too.」
   if (method === "POST" && (path === "/auth/admit" || path === "/i/name" || path === "/laye/kept/import")) {
     return true;
+  }
+  // 「[Opus 5.5] What waits on a person, and their press on it: C's for what C keeps.」
+  if (method === "GET" && path === "/laye/collected") return true;
+  if (method === "POST") {
+    const at = path.startsWith("/api/") ? path.slice("/api".length) : path;
+    if (at.startsWith("/laye/collected/")) {
+      const act = at.slice("/laye/collected/".length);
+      if (act === "act" || ACTS.includes(act)) return true;
+    }
   }
   if (path.startsWith("/a2a/")) {
     const [name, ...rest] = path.slice("/a2a/".length).split("/");
