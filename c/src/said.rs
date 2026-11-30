@@ -3,32 +3,32 @@
 // "ok, i accept this"
 // "fully"
 
-//! What a session says to a name at laye, kept by C (laye PLAN P2P2A2A_006):
-//! A2A's send, a Task asked after, and the receiver saying it received it, as
-//! laye-front answers them, with laye-said's collections in C's Durable Object.
-//! What C does not hold, a name it does not keep, or a request no session
-//! signed, goes on as it came to the laye behind C.
+//! 「[Opus 5.5] What a session says to a name at laye, kept by C (laye PLAN P2P2A2A_006):」
+//! 「[Opus 5.5] A2A's send, a Task asked after, and the receiver saying it received it, as」
+//! 「[Opus 5.5] laye-front answers them, with laye-said's collections in C's Durable Object.」
+//! 「[Opus 5.5] What C does not hold, a name it does not keep, or a request no session」
+//! 「[Opus 5.5] signed, goes on as it came to the laye behind C.」
 
 use laye_said::collected::{Collections, Whose};
 use laye_said::names::Names;
 use laye_said::{Op, Store, jwt};
 use serde_json::{Value, json};
 
-/// What C makes of a request at laye's name.
+/// 「[Opus 5.5] What C makes of a request at laye's name.」
 pub enum Answer {
-    /// C's own answer: its status and its body.
+    /// 「[Opus 5.5] C's own answer: its status and its body.」
     Said(u16, String),
-    /// Not C's to answer: it goes on as it came.
+    /// 「[Opus 5.5] Not C's to answer: it goes on as it came.」
     HandOn,
 }
 
-/// What a request asks of C, by its method and path.
+/// 「[Opus 5.5] What a request asks of C, by its method and path.」
 pub enum Asked<'a> {
-    /// `POST /a2a/<Name>/message:send`
+    /// 「[Opus 5.5] `POST /a2a/<Name>/message:send`」
     Send { name: &'a str },
-    /// `GET /a2a/<Name>/tasks/<id>`
+    /// 「[Opus 5.5] `GET /a2a/<Name>/tasks/<id>`」
     Task { id: &'a str },
-    /// `GET /am/statusline/<id>`: the receiver taking what was said to it.
+    /// 「[Opus 5.5] `GET /am/statusline/<id>`: the receiver taking what was said to it.」
     Received { id: &'a str },
     // "ok, i agree with the plan"
     /// `POST /auth/admit`: a key laye takes admits a session's key.
@@ -44,7 +44,7 @@ pub enum Asked<'a> {
 /// name, as laye-said keeps them.
 const IMPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
 
-/// Whether C answers this request itself; None goes on.
+/// 「[Opus 5.5] Whether C answers this request itself; None goes on.」
 pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     if method == "POST" && path == "/auth/admit" {
         return Some(Asked::Admit);
@@ -81,11 +81,11 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     None
 }
 
-/// Where C keeps the jti of each signature it took, until it ends.
+/// 「[Opus 5.5] Where C keeps the jti of each signature it took, until it ends.」
 const SEEN: &str = "/seen/";
 
-/// The session a request's signature is: its own key, for laye's origin,
-/// short-lived, and presented once. Else why not.
+/// 「[Opus 5.5] The session a request's signature is: its own key, for laye's origin,」
+/// 「[Opus 5.5] short-lived, and presented once. Else why not.」
 pub async fn signer<S: Store>(
     kept: &S,
     authorization: Option<&str>,
@@ -115,7 +115,7 @@ pub async fn signer<S: Store>(
     Ok(Some(claims.iss))
 }
 
-/// The agent holding a name: its DID and the name as it holds it.
+/// 「[Opus 5.5] The agent holding a name: its DID and the name as it holds it.」
 async fn named<S: Store>(kept: &S, name: &str) -> Result<Option<(String, String)>, String> {
     let name = name.replace("%20", " ");
     let Some(kv) = kept
@@ -136,7 +136,7 @@ async fn named<S: Store>(kept: &S, name: &str) -> Result<Option<(String, String)
     }))
 }
 
-/// A context for what is said without one: a UUID, as A2A writes one.
+/// 「[Opus 5.5] A context for what is said without one: a UUID, as A2A writes one.」
 fn new_context() -> String {
     let hex = jwt::fresh_jti();
     let part = |from: usize, to: usize| hex.get(from..to).unwrap_or_default().to_string();
@@ -186,7 +186,7 @@ fn decoded(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// C's answer to what a session asked, or that it goes on.
+/// 「[Opus 5.5] C's answer to what a session asked, or that it goes on.」
 pub async fn answer<S: Store, N: Store>(
     held: &Collections<'_, S>,
     names: &Names<N>,
@@ -356,9 +356,9 @@ mod tests {
     }
 
     // "so comms stay online, even when working on a QNTX heavily"
-    // One session says something to a name C holds: C takes the session's own
-    // signature once, keeps what it said as a Task waiting on a person, and is
-    // asked after it; a name C does not hold goes on to the laye behind it.
+    // 「[Opus 5.5] One session says something to a name C holds: C takes the session's own」
+    // 「[Opus 5.5] signature once, keeps what it said as a Task waiting on a person, and is」
+    // 「[Opus 5.5] asked after it; a name C does not hold goes on to the laye behind it.」
     #[wasm_bindgen_test]
     async fn what_is_said_to_a_name_c_holds_is_kept_by_c() {
         let kept = Kept(Held::default());
@@ -495,8 +495,8 @@ mod tests {
         };
     }
 
-    // What C takes itself is A2A's send and Task to a name, and the receiver's
-    // ask for what was said; anything else at laye's name goes on.
+    // 「[Opus 5.5] What C takes itself is A2A's send and Task to a name, and the receiver's」
+    // 「[Opus 5.5] ask for what was said; anything else at laye's name goes on.」
     #[wasm_bindgen_test]
     fn c_takes_what_is_said_and_nothing_else() {
         assert!(matches!(
