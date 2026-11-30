@@ -11,7 +11,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, askedOfC, handedOn, merged } from "./front.js";
+import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged } from "./front.js";
 
 const options = (env) => ({
   dsn: env.SENTRY_DSN,
@@ -30,6 +30,105 @@ class HeldPeer extends DurableObject {
   fetch(request) {
     return this.peer.fetch(request);
   }
+
+  // 「[Opus 5.5] A watch of what waits on a person is a WebSocket C keeps while it sleeps」
+  // 「[Opus 5.5] (src/lib.rs watching): it only hands to the person, and hears nothing.」
+  webSocketMessage() {}
+
+  webSocketClose(ws, code, reason) {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // 「[Opus 5.5] Closed already.」
+    }
+  }
+
+  webSocketError() {}
+}
+
+// 「[Opus 5.5] How often a watch says it is still there with nothing new: mycelia takes a」
+// 「[Opus 5.5] watch silent for 90 s as gone (pushed.d SILENT_SECONDS), laye says so every 25.」
+const STILL_THERE = 25_000;
+
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Opus 5.5] A person's watch at laye's name, as an event stream, as mycelia holds it:」
+// 「[Opus 5.5] each event what waits on them whole, C's and the laye behind C's, merged.」
+async function watched(request, peer) {
+  const authorization = request.headers.get("Authorization") || "";
+  const toC = await peer.fetch("https://c" + WATCH, {
+    headers: { Upgrade: "websocket", Authorization: authorization },
+  });
+  const behind = await fetch(request);
+  const ws = toC.webSocket;
+  if (!ws) return behind;
+  ws.accept();
+
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+  let atC = { collected: [] };
+  let fromBehind = { collected: [] };
+  let open = true;
+  const write = (text) => {
+    if (!open) return;
+    writer.write(encoder.encode(text)).catch(() => {
+      open = false;
+    });
+  };
+  const say = () => write(`data: ${JSON.stringify(merged(atC, fromBehind))}\n\n`);
+  const still = setInterval(() => write(": still here\n\n"), STILL_THERE);
+  const end = () => {
+    if (!open) return;
+    open = false;
+    clearInterval(still);
+    writer.close().catch(() => {});
+    try {
+      ws.close(1000, "the watch ended");
+    } catch {
+      // 「[Opus 5.5] Closed already.」
+    }
+  };
+
+  ws.addEventListener("message", (e) => {
+    try {
+      atC = JSON.parse(e.data);
+      say();
+    } catch {
+      // 「[Opus 5.5] What C handed is not what waits: kept as it was.」
+    }
+  });
+  ws.addEventListener("close", end);
+
+  if (behind.ok && behind.body) {
+    (async () => {
+      const reader = behind.body.getReader();
+      const decoder = new TextDecoder();
+      let said = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        said += decoder.decode(value, { stream: true });
+        const read = events(said);
+        said = read.rest;
+        for (const data of read.events) {
+          if (data === null) continue;
+          try {
+            fromBehind = JSON.parse(data);
+            say();
+          } catch {
+            // 「[Opus 5.5] What the laye behind C said is not what waits: kept as it was.」
+          }
+        }
+      }
+      // 「[Opus 5.5] The laye behind C ended its watch, as it does after its hour: this one」
+      // 「[Opus 5.5] ends too, and mycelia opens both again.」
+      end();
+    })().catch(end);
+  }
+
+  return new Response(readable, {
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+  });
 }
 
 export const Peer = Sentry.instrumentDurableObjectWithSentry(options, HeldPeer);
@@ -42,6 +141,7 @@ export default Sentry.withSentry(options, {
     // 「[Fable 5.2] goes on, as it came, to the laye that name's record points at.」
     const peer = env.PEER.get(env.PEER.idFromName("c"));
     if (handedOn(url, env.LAYE)) {
+      if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
       // "so comms stay online, even when working on a QNTX heavily"
       // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
       // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」

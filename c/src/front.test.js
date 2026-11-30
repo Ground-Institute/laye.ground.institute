@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOfC, handedOn, merged } from "./front.js";
+import { askedOfC, events, handedOn, merged } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -56,6 +56,17 @@ test("what waits on a person, and their press on it, is asked of C first", () =>
 test("what waits is shown whole: C's and the laye behind C's", () => {
   assert.deepEqual(merged({ collected: [{ did: "a" }] }, { collected: [{ did: "b" }] }), { collected: [{ did: "a" }, { did: "b" }] });
   assert.deepEqual(merged({ collected: [] }, { error: "down" }), { collected: [] });
+});
+
+// 「[Opus 5.5] An event stream is read as mycelia reads it: each whole event's data, null」
+// 「[Opus 5.5] for one that carries none, and what is not whole yet kept for the next piece.」
+test("what the laye behind C says on its watch is read event by event", () => {
+  const first = events('data: {"collected":[]}\n\n: still here\n\ndata: {"coll');
+  assert.deepEqual(first.events, ['{"collected":[]}', null]);
+  assert.equal(first.rest, 'data: {"coll');
+  const second = events(first.rest + 'ected":[{"did":"a"}]}\n\n');
+  assert.deepEqual(second.events, ['{"collected":[{"did":"a"}]}']);
+  assert.equal(second.rest, "");
 });
 
 test("a C that is told no name for laye hands nothing on", () => {

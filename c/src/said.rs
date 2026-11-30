@@ -43,6 +43,9 @@ pub enum Asked<'a> {
     /// 「[Opus 5.5] `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:」
     /// 「[Opus 5.5] a person's press on what waits for one agent.」
     Act { named: Option<&'a str> },
+    /// 「[Opus 5.5] `GET /laye/collected/watch`, a WebSocket: what waits on a person, handed」
+    /// 「[Opus 5.5] to them whole each time it changes at C.」
+    Watch,
 }
 
 /// 「[Opus 5.5] What may be brought to C by Import: who is admitted, who holds which name,」
@@ -65,6 +68,9 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     }
     if method == "GET" && path == "/laye/collected" {
         return Some(Asked::Collected);
+    }
+    if method == "GET" && path == "/laye/collected/watch" {
+        return Some(Asked::Watch);
     }
     if method == "POST" {
         let act = path
@@ -211,7 +217,7 @@ fn decoded(value: &str) -> String {
 
 /// 「[Opus 5.5] Whether what is asked is a person's, in their session, and not a key's.」
 pub fn of_a_person(asked: &Asked<'_>) -> bool {
-    matches!(asked, Asked::Collected | Asked::Act { .. })
+    matches!(asked, Asked::Collected | Asked::Act { .. } | Asked::Watch)
 }
 
 /// 「[Opus 5.5] C's answer to what a person asked in their session, or that it goes on:」
@@ -403,7 +409,7 @@ pub async fn answer<S: Store, N: Store>(
             }
         }
         // 「[Opus 5.5] A person's own is answered in their session (person_answer), never by a key.」
-        Asked::Collected | Asked::Act { .. } => Answer::HandOn,
+        Asked::Collected | Asked::Act { .. } | Asked::Watch => Answer::HandOn,
     }
 }
 
