@@ -35,7 +35,14 @@ pub enum Asked<'a> {
     Admit,
     /// `POST /i/name`: a session takes a name, by its own key.
     Name,
+    /// `POST /laye/kept/import`: admissions and names kept elsewhere, brought
+    /// to C once by a key that admits, each where C keeps none yet.
+    Import,
 }
+
+/// What may be brought to C by Import: who is admitted, and who holds which
+/// name, as laye-said keeps them.
+const IMPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
 
 /// Whether C answers this request itself; None goes on.
 pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
@@ -44,6 +51,9 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     }
     if method == "POST" && path == "/i/name" {
         return Some(Asked::Name);
+    }
+    if method == "POST" && path == "/laye/kept/import" {
+        return Some(Asked::Import);
     }
     if let Some(rest) = path.strip_prefix("/a2a/") {
         let (name, rest) = rest.split_once('/')?;
@@ -208,6 +218,35 @@ pub async fn answer<S: Store, N: Store>(
                 .name(subject, &asked.name, asked.given.as_deref(), now)
                 .await;
             Answer::Said(status, words)
+        }
+        Asked::Import => {
+            // "ok, i agree with the plan"
+            // 「[Opus 5.5] Names held elsewhere come to C once, so no name changes hands: each」
+            // 「[Opus 5.5] key is written only where C keeps nothing yet, and only a key that admits」
+            // 「[Opus 5.5] brings them.」
+            if !names.admitters.iter().any(|a| a == subject) {
+                return Answer::Said(
+                    403,
+                    format!("{subject} is not a key laye takes to admit, and only such a key brings names to C"),
+                );
+            }
+            let Ok(brought) = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(body)
+            else {
+                return Answer::Said(400, "what is brought is {\"/names/<name>\": \"<value>\", ...}".into());
+            };
+            let (mut kept, mut already) = (0, 0);
+            for (key, value) in &brought {
+                if !IMPORTED.iter().any(|prefix| key.starts_with(prefix) && key.len() > prefix.len()) {
+                    return Answer::Said(400, format!("{key} is not one of {IMPORTED:?}"));
+                }
+                let put = Op::Put(key.clone(), value.clone().into_bytes());
+                match held.kept.txn(&[(key, 0)], vec![put]).await {
+                    Ok(true) => kept += 1,
+                    Ok(false) => already += 1,
+                    Err(why) => return failed(why),
+                }
+            }
+            Answer::Said(200, json!({ "kept": kept, "already": already }).to_string())
         }
         Asked::Send { name } => {
             let (did, called) = match named(held.kept, name).await {
@@ -394,6 +433,66 @@ mod tests {
             answer(&held, &names, Asked::Send { name: "Birch" }, &subject, body, NOW).await,
             Answer::HandOn
         ));
+    }
+
+    // "ok, i agree with the plan"
+    // Names kept in etcd come to C once, brought by a key that admits: written
+    // where C keeps nothing yet and never over what it keeps, so no name
+    // changes hands, and what is said to such a name is kept by C.
+    #[wasm_bindgen_test]
+    async fn names_kept_elsewhere_come_to_c_once() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        let brought = serde_json::json!({
+            "/names/slate": serde_json::json!({ "name": "Slate", "did": did_of(&slate), "at": 1 }).to_string(),
+            format!("/named/{}", did_of(&slate)): "/names/slate",
+        })
+        .to_string();
+
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Import, &did_of(&alder), brought.as_bytes(), NOW).await
+        else {
+            panic!("a key that does not admit brought names");
+        };
+        let Answer::Said(200, first) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("the admitter's key did not bring the names");
+        };
+        assert_eq!(first, r#"{"already":0,"kept":2}"#);
+        let Answer::Said(200, again) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("bringing the same names again was refused");
+        };
+        assert_eq!(again, r#"{"already":2,"kept":0}"#, "nothing kept is written over");
+        let Answer::Said(400, _) = answer(
+            &held,
+            &names,
+            Asked::Import,
+            &did_of(&yes),
+            br#"{"/collected/x":"y"}"#,
+            NOW,
+        )
+        .await
+        else {
+            panic!("something other than names was brought");
+        };
+
+        let body = br#"{"message":{"parts":[{"text":"hello Slate"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("what was said to a name brought to C was not kept by C");
+        };
     }
 
     // What C takes itself is A2A's send and Task to a name, and the receiver's
