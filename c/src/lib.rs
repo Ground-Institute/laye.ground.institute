@@ -115,7 +115,17 @@ impl Peer {
             None => return Response::error("the peer is not held", 500),
         };
         let kept = kept::Kept(kept::InStorage(self.state.storage()));
-        let origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
+        let mut origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
+        // 「[Opus 5.5] A key's request a laye in front of a node asked C first of, signed for it.」
+        if let Ok(too) = self.env.var("SIGNED_AT_TOO") {
+            origins.extend(
+                too.to_string()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|o| !o.is_empty())
+                    .map(|o| format!("https://{o}")),
+            );
+        }
         let now = (js_sys::Date::now() / 1000.0) as u64;
         let authorization = req.headers().get("Authorization")?;
         // "ok, i agree with the plan"
