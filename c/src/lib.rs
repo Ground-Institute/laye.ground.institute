@@ -172,7 +172,7 @@ impl Peer {
     }
 }
 
-/// C's answer as a response; one that is not C's goes on.
+/// 「[Opus 5.5] C's answer as a response; one that is not C's goes on.」
 fn answered(answer: said::Answer) -> Result<Response> {
     match answer {
         said::Answer::Said(status, words) => {
