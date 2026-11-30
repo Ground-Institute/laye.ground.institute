@@ -154,7 +154,7 @@ impl Peer {
             laye: &did,
         };
         // "ok, i agree with the plan"
-        // The keys whose signature admits a session's key: ~/.qntx/key on each machine.
+        // 「[Opus 5.5] The keys whose signature admits a session's key: ~/.qntx/key on each machine.」
         let admitters = self
             .env
             .var("ADMITTERS")?

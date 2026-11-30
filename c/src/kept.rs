@@ -72,8 +72,8 @@ impl<R: Rows> Store for Kept<R> {
     }
 }
 
-/// The same store, lent: names and what is said are kept in one, and each is
-/// handed it.
+/// 「[Opus 5.5] The same store, lent: names and what is said are kept in one, and each is」
+/// 「[Opus 5.5] handed it.」
 impl<R: Rows> Store for &Kept<R> {
     async fn get(&self, key: &str) -> Result<Option<Kv>, String> {
         (**self).get(key).await
