@@ -11,7 +11,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { handedOn } from "./front.js";
+import { HANDS_ON, askedOfC, handedOn } from "./front.js";
 
 const options = (env) => ({
   dsn: env.SENTRY_DSN,
@@ -40,8 +40,19 @@ export default Sentry.withSentry(options, {
     // "ok, so i want C to be the one"
     // 「[Fable 5.2] At laye's own name C stands in front: what it does not answer itself」
     // 「[Fable 5.2] goes on, as it came, to the laye that name's record points at.」
-    if (handedOn(url, env.LAYE)) return fetch(request);
     const peer = env.PEER.get(env.PEER.idFromName("c"));
+    if (handedOn(url, env.LAYE)) {
+      // "so comms stay online, even when working on a QNTX heavily"
+      // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
+      // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」
+      if (askedOfC(url, request.method)) {
+        const asIt = request.clone();
+        const answered = await peer.fetch(request);
+        if (!answered.headers.has(HANDS_ON)) return answered;
+        return fetch(asIt);
+      }
+      return fetch(request);
+    }
     if (url.pathname === "/health") {
       const said = await (await peer.fetch("https://c/peer")).json();
       return Response.json({ c: "up", peer: said });
