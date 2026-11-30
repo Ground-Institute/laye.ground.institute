@@ -10,6 +10,7 @@
 //! signed, goes on as it came to the laye behind C.
 
 use laye_said::collected::{Collections, Whose};
+use laye_said::names::Names;
 use laye_said::{Op, Store, jwt};
 use serde_json::{Value, json};
 
@@ -29,10 +30,31 @@ pub enum Asked<'a> {
     Task { id: &'a str },
     /// `GET /am/statusline/<id>`: the receiver taking what was said to it.
     Received { id: &'a str },
+    // "ok, i agree with the plan"
+    /// `POST /auth/admit`: a key laye takes admits a session's key.
+    Admit,
+    /// `POST /i/name`: a session takes a name, by its own key.
+    Name,
+    /// `POST /laye/kept/import`: admissions and names kept elsewhere, brought
+    /// to C once by a key that admits, each where C keeps none yet.
+    Import,
 }
+
+/// What may be brought to C by Import: who is admitted, and who holds which
+/// name, as laye-said keeps them.
+const IMPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
 
 /// Whether C answers this request itself; None goes on.
 pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
+    if method == "POST" && path == "/auth/admit" {
+        return Some(Asked::Admit);
+    }
+    if method == "POST" && path == "/i/name" {
+        return Some(Asked::Name);
+    }
+    if method == "POST" && path == "/laye/kept/import" {
+        return Some(Asked::Import);
+    }
     if let Some(rest) = path.strip_prefix("/a2a/") {
         let (name, rest) = rest.split_once('/')?;
         if name.is_empty() || name.contains('.') {
@@ -128,9 +150,46 @@ fn new_context() -> String {
     )
 }
 
+/// One field of a form a request carries: `did=...&label=...`, decoded.
+fn field(form: &str, name: &str) -> String {
+    form.split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| decoded(value))
+        .unwrap_or_default()
+}
+
+/// A form's value as it was meant: `+` a space, `%XX` its byte.
+fn decoded(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&b) = bytes.get(at) {
+        match b {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let hex = bytes
+                    .get(at + 1..at + 3)
+                    .and_then(|h| std::str::from_utf8(h).ok())
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                if let Some(byte) = hex {
+                    out.push(byte);
+                    at += 2;
+                } else {
+                    out.push(b'%');
+                }
+            }
+            other => out.push(other),
+        }
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// C's answer to what a session asked, or that it goes on.
-pub async fn answer<S: Store>(
+pub async fn answer<S: Store, N: Store>(
     held: &Collections<'_, S>,
+    names: &Names<N>,
     asked: Asked<'_>,
     subject: &str,
     body: &[u8],
@@ -138,6 +197,57 @@ pub async fn answer<S: Store>(
 ) -> Answer {
     let failed = |why: String| Answer::Said(503, why);
     match asked {
+        Asked::Admit => {
+            let form = String::from_utf8_lossy(body);
+            let (status, words) = names
+                .admit(subject, field(&form, "did").trim(), &field(&form, "label"), now)
+                .await;
+            Answer::Said(status, words)
+        }
+        Asked::Name => {
+            #[derive(serde::Deserialize)]
+            struct Asked {
+                name: String,
+                #[serde(default)]
+                given: Option<String>,
+            }
+            let Ok(asked) = serde_json::from_slice::<Asked>(body) else {
+                return Answer::Said(400, "a name is asked as {\"name\": ...}".into());
+            };
+            let (status, words) = names
+                .name(subject, &asked.name, asked.given.as_deref(), now)
+                .await;
+            Answer::Said(status, words)
+        }
+        Asked::Import => {
+            // "ok, i agree with the plan"
+            // 「[Opus 5.5] Names held elsewhere come to C once, so no name changes hands: each」
+            // 「[Opus 5.5] key is written only where C keeps nothing yet, and only a key that admits」
+            // 「[Opus 5.5] brings them.」
+            if !names.admitters.iter().any(|a| a == subject) {
+                return Answer::Said(
+                    403,
+                    format!("{subject} is not a key laye takes to admit, and only such a key brings names to C"),
+                );
+            }
+            let Ok(brought) = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(body)
+            else {
+                return Answer::Said(400, "what is brought is {\"/names/<name>\": \"<value>\", ...}".into());
+            };
+            let (mut kept, mut already) = (0, 0);
+            for (key, value) in &brought {
+                if !IMPORTED.iter().any(|prefix| key.starts_with(prefix) && key.len() > prefix.len()) {
+                    return Answer::Said(400, format!("{key} is not one of {IMPORTED:?}"));
+                }
+                let put = Op::Put(key.clone(), value.clone().into_bytes());
+                match held.kept.txn(&[(key, 0)], vec![put]).await {
+                    Ok(true) => kept += 1,
+                    Ok(false) => already += 1,
+                    Err(why) => return failed(why),
+                }
+            }
+            Answer::Said(200, json!({ "kept": kept, "already": already }).to_string())
+        }
         Asked::Send { name } => {
             let (did, called) = match named(held.kept, name).await {
                 Ok(Some(named)) => named,
@@ -216,7 +326,8 @@ mod tests {
     use crate::kept::Kept;
     use crate::kept::tests::Held;
     use laye_said::collected::Collections;
-    use laye_said::{Op, Store, jwt};
+    use laye_said::jwt;
+    use laye_said::names::Names;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LAYE: &str = "https://laye.ground.institute";
@@ -251,11 +362,40 @@ mod tests {
     #[wasm_bindgen_test]
     async fn what_is_said_to_a_name_c_holds_is_kept_by_c() {
         let kept = Kept(Held::default());
-        let (alder, slate) = (laye_me::fresh(), laye_me::fresh());
-        let named = serde_json::json!({ "did": did_of(&slate), "name": "Slate" }).to_string();
-        kept.txn(&[], vec![Op::Put("/names/slate".into(), named.into_bytes())])
-            .await
-            .unwrap();
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+
+        // "ok, i agree with the plan"
+        // The key the person said yes to admits Slate's session; it names itself.
+        let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await
+        else {
+            panic!("the admitter's key did not admit the session");
+        };
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Admit, &did_of(&alder), form.as_bytes(), NOW).await
+        else {
+            panic!("a key laye does not take admitted a session");
+        };
+        let Answer::Said(200, named) =
+            answer(&held, &names, Asked::Name, &did_of(&slate), br#"{"name":"Slate"}"#, NOW).await
+        else {
+            panic!("the admitted session did not take its name");
+        };
+        assert!(named.contains(&did_of(&slate)), "{named}");
+        let Answer::Said(401, _) =
+            answer(&held, &names, Asked::Name, &did_of(&alder), br#"{"name":"Slate"}"#, NOW).await
+        else {
+            panic!("a session nobody admitted took a name");
+        };
 
         let authorization = signed(&alder);
         let origins = vec![LAYE.to_string()];
@@ -270,12 +410,9 @@ mod tests {
         );
         assert!(signer(&kept, None, &origins, NOW).await.unwrap().is_none());
 
-        let held = Collections {
-            kept: &kept,
-            laye: "did:key:c",
-        };
         let body = br#"{"message":{"messageId":"m-1","role":"ROLE_USER","parts":[{"text":"the build on k is red"}]}}"#;
-        let Answer::Said(200, words) = answer(&held, Asked::Send { name: "Slate" }, &subject, body, NOW).await
+        let Answer::Said(200, words) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &subject, body, NOW).await
         else {
             panic!("C did not keep what was said to a name it holds");
         };
@@ -284,7 +421,8 @@ mod tests {
         assert_eq!(task["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
         let id = task["id"].as_str().unwrap();
 
-        let Answer::Said(200, asked_after) = answer(&held, Asked::Task { id }, &subject, b"", NOW).await
+        let Answer::Said(200, asked_after) =
+            answer(&held, &names, Asked::Task { id }, &subject, b"", NOW).await
         else {
             panic!("C did not answer for the Task it kept");
         };
@@ -292,9 +430,69 @@ mod tests {
         assert_eq!(asked_after["id"], id);
 
         assert!(matches!(
-            answer(&held, Asked::Send { name: "Birch" }, &subject, body, NOW).await,
+            answer(&held, &names, Asked::Send { name: "Birch" }, &subject, body, NOW).await,
             Answer::HandOn
         ));
+    }
+
+    // "ok, i agree with the plan"
+    // Names kept in etcd come to C once, brought by a key that admits: written
+    // where C keeps nothing yet and never over what it keeps, so no name
+    // changes hands, and what is said to such a name is kept by C.
+    #[wasm_bindgen_test]
+    async fn names_kept_elsewhere_come_to_c_once() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        let brought = serde_json::json!({
+            "/names/slate": serde_json::json!({ "name": "Slate", "did": did_of(&slate), "at": 1 }).to_string(),
+            format!("/named/{}", did_of(&slate)): "/names/slate",
+        })
+        .to_string();
+
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Import, &did_of(&alder), brought.as_bytes(), NOW).await
+        else {
+            panic!("a key that does not admit brought names");
+        };
+        let Answer::Said(200, first) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("the admitter's key did not bring the names");
+        };
+        assert_eq!(first, r#"{"already":0,"kept":2}"#);
+        let Answer::Said(200, again) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("bringing the same names again was refused");
+        };
+        assert_eq!(again, r#"{"already":2,"kept":0}"#, "nothing kept is written over");
+        let Answer::Said(400, _) = answer(
+            &held,
+            &names,
+            Asked::Import,
+            &did_of(&yes),
+            br#"{"/collected/x":"y"}"#,
+            NOW,
+        )
+        .await
+        else {
+            panic!("something other than names was brought");
+        };
+
+        let body = br#"{"message":{"parts":[{"text":"hello Slate"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("what was said to a name brought to C was not kept by C");
+        };
     }
 
     // What C takes itself is A2A's send and Task to a name, and the receiver's
@@ -313,6 +511,9 @@ mod tests {
             asked("GET", "/am/statusline/n-1"),
             Some(Asked::Received { id: "n-1" })
         ));
+        assert!(matches!(asked("POST", "/auth/admit"), Some(Asked::Admit)));
+        assert!(matches!(asked("POST", "/i/name"), Some(Asked::Name)));
+        assert!(asked("GET", "/i/name").is_none());
         assert!(asked("GET", "/a2a/Slate/message:send").is_none());
         assert!(asked("POST", "/a2a/message:send").is_none());
         assert!(asked("GET", "/a2a/.well-known/agent-card.json").is_none());

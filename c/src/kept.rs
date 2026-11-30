@@ -72,6 +72,22 @@ impl<R: Rows> Store for Kept<R> {
     }
 }
 
+/// The same store, lent: names and what is said are kept in one, and each is
+/// handed it.
+impl<R: Rows> Store for &Kept<R> {
+    async fn get(&self, key: &str) -> Result<Option<Kv>, String> {
+        (**self).get(key).await
+    }
+
+    async fn under(&self, prefix: &str) -> Result<Vec<(String, Kv)>, String> {
+        (**self).under(prefix).await
+    }
+
+    async fn txn(&self, unchanged: &[(&str, i64)], ops: Vec<Op>) -> Result<bool, String> {
+        (**self).txn(unchanged, ops).await
+    }
+}
+
 /// Where a key is kept in the Durable Object's storage: beside the revision.
 const KEY: &str = "kept:";
 const REVISION: &str = "revision";
