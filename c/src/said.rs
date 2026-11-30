@@ -38,10 +38,10 @@ pub enum Asked<'a> {
     /// 「[Opus 5.5] `POST /laye/kept/import`: admissions and names kept elsewhere, brought」
     /// 「[Opus 5.5] to C once by a key that admits, each where C keeps none yet.」
     Import,
-    /// `GET /laye/collected`: what waits for the agents a person sees.
+    /// 「[Opus 5.5] `GET /laye/collected`: what waits for the agents a person sees.」
     Collected,
-    /// `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:
-    /// a person's press on what waits for one agent.
+    /// 「[Opus 5.5] `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:」
+    /// 「[Opus 5.5] a person's press on what waits for one agent.」
     Act { named: Option<&'a str> },
 }
 
@@ -209,14 +209,14 @@ fn decoded(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether what is asked is a person's, in their session, and not a key's.
+/// 「[Opus 5.5] Whether what is asked is a person's, in their session, and not a key's.」
 pub fn of_a_person(asked: &Asked<'_>) -> bool {
     matches!(asked, Asked::Collected | Asked::Act { .. })
 }
 
-/// C's answer to what a person asked in their session, or that it goes on:
-/// what C keeps of what waits on them, and their press on what C keeps. What
-/// C keeps nothing of for that agent is the laye behind C's to act on.
+/// 「[Opus 5.5] C's answer to what a person asked in their session, or that it goes on:」
+/// 「[Opus 5.5] what C keeps of what waits on them, and their press on what C keeps. What」
+/// 「[Opus 5.5] C keeps nothing of for that agent is the laye behind C's to act on.」
 pub async fn person_answer<S: Store>(
     held: &Collections<'_, S>,
     asked: Asked<'_>,
@@ -402,7 +402,7 @@ pub async fn answer<S: Store, N: Store>(
                 Err(why) => failed(why),
             }
         }
-        // A person's own is answered in their session (person_answer), never by a key.
+        // 「[Opus 5.5] A person's own is answered in their session (person_answer), never by a key.」
         Asked::Collected | Asked::Act { .. } => Answer::HandOn,
     }
 }
@@ -584,9 +584,9 @@ mod tests {
     }
 
     // "ok, i agree with the plan"
-    // A person, in the session the laye that signed them in issued, sees what C
-    // keeps for an agent and releases it; a press on an agent C keeps nothing
-    // of goes on to the laye behind C.
+    // 「[Opus 5.5] A person, in the session the laye that signed them in issued, sees what C」
+    // 「[Opus 5.5] keeps for an agent and releases it; a press on an agent C keeps nothing」
+    // 「[Opus 5.5] of goes on to the laye behind C.」
     #[wasm_bindgen_test]
     async fn a_person_releases_what_c_keeps() {
         let kept = Kept(Held::default());
@@ -604,7 +604,7 @@ mod tests {
             kept: &kept,
             admitters: vec![did_of(&yes)],
         };
-        // The person said yes to the key that admits, as /keys/ brought from etcd says.
+        // 「[Opus 5.5] The person said yes to the key that admits, as /keys/ brought from etcd says.」
         let said_yes = serde_json::json!({
             "person": "sbvh", "level": "ROOT", "label": "l", "at": 1, "by": "did:key:laye"
         })
@@ -625,7 +625,7 @@ mod tests {
             panic!("C did not keep what was said to Slate");
         };
 
-        // The person's session, as the laye that signed them in issues it.
+        // 「[Opus 5.5] The person's session, as the laye that signed them in issues it.」
         let session = jwt::sign(
             &signs_in,
             &jwt::Claims {
