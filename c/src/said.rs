@@ -31,17 +31,17 @@ pub enum Asked<'a> {
     /// 「[Opus 5.5] `GET /am/statusline/<id>`: the receiver taking what was said to it.」
     Received { id: &'a str },
     // "ok, i agree with the plan"
-    /// `POST /auth/admit`: a key laye takes admits a session's key.
+    /// 「[Opus 5.5] `POST /auth/admit`: a key laye takes admits a session's key.」
     Admit,
-    /// `POST /i/name`: a session takes a name, by its own key.
+    /// 「[Opus 5.5] `POST /i/name`: a session takes a name, by its own key.」
     Name,
-    /// `POST /laye/kept/import`: admissions and names kept elsewhere, brought
-    /// to C once by a key that admits, each where C keeps none yet.
+    /// 「[Opus 5.5] `POST /laye/kept/import`: admissions and names kept elsewhere, brought」
+    /// 「[Opus 5.5] to C once by a key that admits, each where C keeps none yet.」
     Import,
 }
 
-/// What may be brought to C by Import: who is admitted, and who holds which
-/// name, as laye-said keeps them.
+/// 「[Opus 5.5] What may be brought to C by Import: who is admitted, and who holds which」
+/// 「[Opus 5.5] name, as laye-said keeps them.」
 const IMPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
 
 /// 「[Opus 5.5] Whether C answers this request itself; None goes on.」
@@ -150,7 +150,7 @@ fn new_context() -> String {
     )
 }
 
-/// One field of a form a request carries: `did=...&label=...`, decoded.
+/// 「[Opus 5.5] One field of a form a request carries: `did=...&label=...`, decoded.」
 fn field(form: &str, name: &str) -> String {
     form.split('&')
         .filter_map(|pair| pair.split_once('='))
@@ -159,7 +159,7 @@ fn field(form: &str, name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A form's value as it was meant: `+` a space, `%XX` its byte.
+/// 「[Opus 5.5] A form's value as it was meant: `+` a space, `%XX` its byte.」
 fn decoded(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -373,7 +373,7 @@ mod tests {
         };
 
         // "ok, i agree with the plan"
-        // The key the person said yes to admits Slate's session; it names itself.
+        // 「[Opus 5.5] The key the person said yes to admits Slate's session; it names itself.」
         let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
         let Answer::Said(200, _) =
             answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await
@@ -436,9 +436,9 @@ mod tests {
     }
 
     // "ok, i agree with the plan"
-    // Names kept in etcd come to C once, brought by a key that admits: written
-    // where C keeps nothing yet and never over what it keeps, so no name
-    // changes hands, and what is said to such a name is kept by C.
+    // 「[Opus 5.5] Names kept in etcd come to C once, brought by a key that admits: written」
+    // 「[Opus 5.5] where C keeps nothing yet and never over what it keeps, so no name」
+    // 「[Opus 5.5] changes hands, and what is said to such a name is kept by C.」
     #[wasm_bindgen_test]
     async fn names_kept_elsewhere_come_to_c_once() {
         let kept = Kept(Held::default());
