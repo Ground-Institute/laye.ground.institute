@@ -20,7 +20,7 @@ export function handedOn(url, laye) {
 // 「[Opus 5.5] (src/said.rs). What C answers with HANDS_ON goes on as it came.」
 export const HANDS_ON = "x-c-hands-on";
 
-// What a person does with what waits for an agent.
+// 「[Opus 5.5] What a person does with what waits for an agent.」
 const ACTS = ["release", "hold", "later", "cancel", "edit"];
 
 // 「[Opus 5.5] While what waits on a person is kept both at C and at the laye behind it,」
