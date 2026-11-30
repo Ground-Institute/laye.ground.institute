@@ -1,28 +1,28 @@
 // "so comms stay online, even when working on a QNTX heavily"
 // "3. yes, C is reliable"
 
-//! What C keeps of what is said, in its Durable Object: keys, their values, and
-//! the revision each was last written at, as etcd keeps them for laye-front. So
-//! laye-said's collections run here as they run there (laye PLAN P2P2A2A_006).
+//! 「[Opus 5.5] What C keeps of what is said, in its Durable Object: keys, their values, and」
+//! 「[Opus 5.5] the revision each was last written at, as etcd keeps them for laye-front. So」
+//! 「[Opus 5.5] laye-said's collections run here as they run there (laye PLAN P2P2A2A_006).」
 
 use laye_said::{Kv, Op, Store};
 
-/// The rows C keeps, one per key, and the store's revision.
+/// 「[Opus 5.5] The rows C keeps, one per key, and the store's revision.」
 #[allow(async_fn_in_trait)]
 pub trait Rows {
-    /// The key's value and the revision it was last written at.
+    /// 「[Opus 5.5] The key's value and the revision it was last written at.」
     async fn row(&self, key: &str) -> Result<Option<(Vec<u8>, i64)>, String>;
-    /// Every row whose key starts with `prefix`, in key order.
+    /// 「[Opus 5.5] Every row whose key starts with `prefix`, in key order.」
     async fn rows(&self, prefix: &str) -> Result<Vec<(String, Vec<u8>, i64)>, String>;
     async fn put(&self, key: &str, value: &[u8], revision: i64) -> Result<(), String>;
     async fn delete(&self, key: &str) -> Result<(), String>;
-    /// The revision the store was last written at; 0 before anything was.
+    /// 「[Opus 5.5] The revision the store was last written at; 0 before anything was.」
     async fn revision(&self) -> Result<i64, String>;
     async fn set_revision(&self, revision: i64) -> Result<(), String>;
 }
 
-/// Rows kept as etcd keeps keys: each write of a transaction at one revision,
-/// one past the last, and a transaction done only while what it compares holds.
+/// 「[Opus 5.5] Rows kept as etcd keeps keys: each write of a transaction at one revision,」
+/// 「[Opus 5.5] one past the last, and a transaction done only while what it compares holds.」
 pub struct Kept<R: Rows>(pub R);
 
 impl<R: Rows> Store for Kept<R> {
@@ -52,8 +52,8 @@ impl<R: Rows> Store for Kept<R> {
     }
 
     async fn txn(&self, unchanged: &[(&str, i64)], ops: Vec<Op>) -> Result<bool, String> {
-        // A Durable Object takes no other request while its storage is asked:
-        // the comparing and the writing are one.
+        // 「[Opus 5.5] A Durable Object takes no other request while its storage is asked:」
+        // 「[Opus 5.5] the comparing and the writing are one.」
         for (key, at) in unchanged {
             let now = self.0.row(key).await?.map_or(0, |(_, revision)| revision);
             if now != *at {
@@ -88,19 +88,19 @@ impl<R: Rows> Store for &Kept<R> {
     }
 }
 
-/// Where a key is kept in the Durable Object's storage: beside the revision.
+/// 「[Opus 5.5] Where a key is kept in the Durable Object's storage: beside the revision.」
 const KEY: &str = "kept:";
 const REVISION: &str = "revision";
 
-/// A key's value, as the Durable Object's storage holds it.
+/// 「[Opus 5.5] A key's value, as the Durable Object's storage holds it.」
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Held {
-    /// The value, in base64: storage keeps text compactly, and bytes as a list.
+    /// 「[Opus 5.5] The value, in base64: storage keeps text compactly, and bytes as a list.」
     value: String,
     revision: i64,
 }
 
-/// The rows in the Durable Object's storage.
+/// 「[Opus 5.5] The rows in the Durable Object's storage.」
 pub struct InStorage(pub worker::Storage);
 
 impl Rows for InStorage {
@@ -190,8 +190,8 @@ pub(crate) mod tests {
 
     use super::{Kept, Rows};
 
-    /// Rows in memory: what the store's own rules are proven against, where
-    /// no Durable Object runs.
+    /// 「[Opus 5.5] Rows in memory: what the store's own rules are proven against, where」
+    /// 「[Opus 5.5] no Durable Object runs.」
     #[derive(Default)]
     pub(crate) struct Held {
         rows: RefCell<BTreeMap<String, (Vec<u8>, i64)>>,
@@ -235,8 +235,8 @@ pub(crate) mod tests {
     }
 
     // "can't we have it work in a way that we dont need to build the same parser twice?"
-    // A transaction is done only while what it compares is at the revision it
-    // names, 0 for a key not kept, as etcd does it.
+    // 「[Opus 5.5] A transaction is done only while what it compares is at the revision it」
+    // 「[Opus 5.5] names, 0 for a key not kept, as etcd does it.」
     #[wasm_bindgen_test]
     async fn a_transaction_is_done_only_while_nothing_moved() {
         let kept = Kept(Held::default());
@@ -244,11 +244,11 @@ pub(crate) mod tests {
         let one = kept.get("/names/slate").await.unwrap().unwrap();
         assert_eq!((one.value.as_slice(), one.mod_revision), (&b"a"[..], 1));
 
-        // Taken again as if nothing were kept there: refused, and nothing written.
+        // 「[Opus 5.5] Taken again as if nothing were kept there: refused, and nothing written.」
         assert!(!kept.txn(&[("/names/slate", 0)], vec![put("/names/slate", "b")]).await.unwrap());
         assert_eq!(kept.get("/names/slate").await.unwrap().unwrap().value, b"a");
 
-        // At the revision it was read at: done, at the next revision.
+        // 「[Opus 5.5] At the revision it was read at: done, at the next revision.」
         assert!(kept.txn(&[("/names/slate", 1)], vec![put("/names/slate", "b")]).await.unwrap());
         let two = kept.get("/names/slate").await.unwrap().unwrap();
         assert_eq!((two.value.as_slice(), two.mod_revision), (&b"b"[..], 2));
@@ -257,7 +257,7 @@ pub(crate) mod tests {
         assert!(kept.get("/names/slate").await.unwrap().is_none());
     }
 
-    // What is under a prefix is every key that starts with it, and nothing next to it.
+    // 「[Opus 5.5] What is under a prefix is every key that starts with it, and nothing next to it.」
     #[wasm_bindgen_test]
     async fn under_a_prefix_is_what_starts_with_it() {
         let kept = Kept(Held::default());
