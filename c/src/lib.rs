@@ -130,7 +130,22 @@ impl Peer {
             kept: &kept,
             laye: &did,
         };
-        match said::answer(&held, asked, &subject, &body, now).await {
+        // "ok, i agree with the plan"
+        // The keys whose signature admits a session's key: ~/.qntx/key on each machine.
+        let admitters = self
+            .env
+            .var("ADMITTERS")?
+            .to_string()
+            .split(',')
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .collect();
+        let names = laye_said::names::Names {
+            kept: &kept,
+            admitters,
+        };
+        match said::answer(&held, &names, asked, &subject, &body, now).await {
             said::Answer::Said(status, words) => {
                 let resp = if status == 200 {
                     Response::ok(words)?

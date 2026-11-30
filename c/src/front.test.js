@@ -25,6 +25,9 @@ test("what is said to a name is asked of C first, and nothing else is", () => {
   assert.equal(askedOfC(laye("/a2a/Slate/message:send"), "POST"), true);
   assert.equal(askedOfC(laye("/a2a/Ada%20Lovelace/tasks/01a1"), "GET"), true);
   assert.equal(askedOfC(laye("/am/statusline/n-1"), "GET"), true);
+  assert.equal(askedOfC(laye("/auth/admit"), "POST"), true);
+  assert.equal(askedOfC(laye("/i/name"), "POST"), true);
+  assert.equal(askedOfC(laye("/i/name"), "GET"), false);
   for (const [path, method] of [
     ["/a2a/Slate/message:send", "GET"],
     ["/a2a/message:send", "POST"],
