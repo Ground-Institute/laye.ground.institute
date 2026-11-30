@@ -11,7 +11,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged } from "./front.js";
+import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
 
 const options = (env) => ({
   dsn: env.SENTRY_DSN,
@@ -142,6 +142,15 @@ export default Sentry.withSentry(options, {
     const peer = env.PEER.get(env.PEER.idFromName("c"));
     if (handedOn(url, env.LAYE)) {
       if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
+      // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
+      if (rowAsJson(url, request.method)) {
+        const asIt = request.clone();
+        const atC = await peer.fetch(request);
+        const behind = await fetch(asIt);
+        if (!atC.ok || atC.headers.has(HANDS_ON)) return behind;
+        const fromBehind = behind.ok ? await behind.json().catch(() => null) : null;
+        return Response.json(onTheRow(fromBehind, await atC.json()));
+      }
       // "so comms stay online, even when working on a QNTX heavily"
       // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
       // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」

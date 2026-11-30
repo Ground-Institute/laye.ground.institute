@@ -46,6 +46,9 @@ pub enum Asked<'a> {
     /// 「[Opus 5.5] `GET /laye/collected/watch`, a WebSocket: what waits on a person, handed」
     /// 「[Opus 5.5] to them whole each time it changes at C.」
     Watch,
+    /// 「[Opus 5.5] `GET /am/statusline`, as JSON: what C has left on the row of the person」
+    /// 「[Opus 5.5] the asking key speaks for, which is where a release reaches a session.」
+    Row,
 }
 
 /// 「[Opus 5.5] What may be brought to C by Import: who is admitted, who holds which name,」
@@ -71,6 +74,9 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     }
     if method == "GET" && path == "/laye/collected/watch" {
         return Some(Asked::Watch);
+    }
+    if method == "GET" && path == "/am/statusline" {
+        return Some(Asked::Row);
     }
     if method == "POST" {
         let act = path
@@ -408,6 +414,17 @@ pub async fn answer<S: Store, N: Store>(
                 Err(why) => failed(why),
             }
         }
+        Asked::Row => {
+            let person = match held.person_of_key(subject).await {
+                Ok(Some(person)) => person,
+                Ok(None) => return Answer::HandOn,
+                Err(why) => return failed(why),
+            };
+            match held.row(&person, now).await {
+                Ok(items) => Answer::Said(200, json!({ "items": items }).to_string()),
+                Err(why) => failed(why),
+            }
+        }
         // 「[Opus 5.5] A person's own is answered in their session (person_answer), never by a key.」
         Asked::Collected | Asked::Act { .. } | Asked::Watch => Answer::HandOn,
     }
@@ -713,7 +730,8 @@ mod tests {
         assert!(asked("GET", "/a2a/Slate/message:send").is_none());
         assert!(asked("POST", "/a2a/message:send").is_none());
         assert!(asked("GET", "/a2a/.well-known/agent-card.json").is_none());
-        assert!(asked("GET", "/am/statusline").is_none());
+        assert!(matches!(asked("GET", "/am/statusline"), Some(Asked::Row)));
+        assert!(asked("POST", "/am/statusline").is_none());
         assert!(asked("GET", "/laye/me").is_none());
     }
 }
