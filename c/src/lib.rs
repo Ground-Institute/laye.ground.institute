@@ -17,6 +17,13 @@ use worker::{
     console_log, durable_object,
 };
 
+mod kept;
+mod said;
+
+/// The header C answers with when a request at laye's name is not C's to
+/// answer: src/sentry.js hands it on, as it came, to the laye behind C.
+const HANDS_ON: &str = "x-c-hands-on";
+
 const IDENTIFY: &str = "/laye/1.0.0";
 
 // 「[Opus 5.5] The Worker in front of Peer is src/sentry.js, so Sentry wraps a
@@ -24,12 +31,15 @@ const IDENTIFY: &str = "/laye/1.0.0";
 
 #[durable_object]
 pub struct Peer {
+    state: State,
     env: Env,
     held: RefCell<Option<Held>>,
 }
 
 struct Held {
     peer: String,
+    /// C's did:key: what C collects is kept under it.
+    did: String,
     dial: String,
     accepting: Accepting,
     recent: Recent,
@@ -58,6 +68,11 @@ impl Peer {
             .map_err(|e| worker::Error::RustError(format!("C_KEY is not base64: {e}")))?;
         let keypair = laye_me::load(&key)
             .map_err(|e| worker::Error::RustError(format!("C_KEY is not a laye key: {e}")))?;
+        let did = keypair
+            .public()
+            .try_into_ed25519()
+            .map(|public| laye_me::didkey::encode(&public.to_bytes()))
+            .map_err(|e| worker::Error::RustError(format!("C_KEY is not an ed25519 key: {e}")))?;
         let listen = self.env.var("LISTEN")?.to_string();
         let topics = self
             .env
@@ -82,11 +97,63 @@ impl Peer {
         *self.held.borrow_mut() = Some(Held {
             dial: format!("{listen}/p2p/{peer}"),
             peer,
+            did,
             accepting,
             recent,
         });
         Ok(())
     }
+}
+
+impl Peer {
+    // "so comms stay online, even when working on a QNTX heavily"
+    /// What a session says at laye's name, answered by C from what it keeps,
+    /// or handed on to the laye behind C.
+    async fn said(&self, req: &mut Request, asked: said::Asked<'_>) -> Result<Response> {
+        let did = match self.held.borrow().as_ref() {
+            Some(held) => held.did.clone(),
+            None => return Response::error("the peer is not held", 500),
+        };
+        let kept = kept::Kept(kept::InStorage(self.state.storage()));
+        let origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
+        let now = (js_sys::Date::now() / 1000.0) as u64;
+        let authorization = req.headers().get("Authorization")?;
+        let subject =
+            match said::signer(&kept, authorization.as_deref(), &origins, now).await {
+                Ok(Some(subject)) => subject,
+                // No session signed it: the laye behind C reads it.
+                Ok(None) => return handed_on(),
+                Err(why) => return Response::error(why, 401),
+            };
+        let body = req.bytes().await?;
+        let held = laye_said::collected::Collections {
+            kept: &kept,
+            laye: &did,
+        };
+        match said::answer(&held, asked, &subject, &body, now).await {
+            said::Answer::Said(status, words) => {
+                let resp = if status == 200 {
+                    Response::ok(words)?
+                } else {
+                    Response::error(words, status)?
+                };
+                let mut resp = resp;
+                if status == 200 {
+                    resp.headers_mut()
+                        .set("Content-Type", "application/json")?;
+                }
+                Ok(resp)
+            }
+            said::Answer::HandOn => handed_on(),
+        }
+    }
+}
+
+/// C does not answer this: src/sentry.js hands it on as it came.
+fn handed_on() -> Result<Response> {
+    let mut resp = Response::error("not C's to answer", 404)?;
+    resp.headers_mut().set(HANDS_ON, "1")?;
+    Ok(resp)
 }
 
 /// Every laye event, one JSON line each in C's log, as laye-peer prints them.
@@ -111,15 +178,21 @@ async fn said(net: Net, recent: Recent) {
 }
 
 impl DurableObject for Peer {
-    fn new(_state: State, env: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         Self {
+            state,
             env,
             held: RefCell::new(None),
         }
     }
 
-    async fn fetch(&self, req: Request) -> Result<Response> {
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
         self.started()?;
+        let method = req.method().to_string();
+        let path = req.path();
+        if let Some(asked) = said::asked(&method, &path) {
+            return self.said(&mut req, asked).await;
+        }
         if req.path() == "/peer" {
             let held = self.held.borrow();
             let Some(held) = held.as_ref() else {
