@@ -20,8 +20,8 @@ use worker::{
 mod kept;
 mod said;
 
-/// The header C answers with when a request at laye's name is not C's to
-/// answer: src/sentry.js hands it on, as it came, to the laye behind C.
+/// 「[Opus 5.5] The header C answers with when a request at laye's name is not C's to」
+/// 「[Opus 5.5] answer: src/sentry.js hands it on, as it came, to the laye behind C.」
 const HANDS_ON: &str = "x-c-hands-on";
 
 const IDENTIFY: &str = "/laye/1.0.0";
@@ -38,7 +38,7 @@ pub struct Peer {
 
 struct Held {
     peer: String,
-    /// C's did:key: what C collects is kept under it.
+    /// 「[Opus 5.5] C's did:key: what C collects is kept under it.」
     did: String,
     dial: String,
     accepting: Accepting,
@@ -107,8 +107,8 @@ impl Peer {
 
 impl Peer {
     // "so comms stay online, even when working on a QNTX heavily"
-    /// What a session says at laye's name, answered by C from what it keeps,
-    /// or handed on to the laye behind C.
+    /// 「[Opus 5.5] What a session says at laye's name, answered by C from what it keeps,」
+    /// 「[Opus 5.5] or handed on to the laye behind C.」
     async fn said(&self, req: &mut Request, asked: said::Asked<'_>) -> Result<Response> {
         let did = match self.held.borrow().as_ref() {
             Some(held) => held.did.clone(),
@@ -121,7 +121,7 @@ impl Peer {
         let subject =
             match said::signer(&kept, authorization.as_deref(), &origins, now).await {
                 Ok(Some(subject)) => subject,
-                // No session signed it: the laye behind C reads it.
+                // 「[Opus 5.5] No session signed it: the laye behind C reads it.」
                 Ok(None) => return handed_on(),
                 Err(why) => return Response::error(why, 401),
             };
@@ -164,7 +164,7 @@ impl Peer {
     }
 }
 
-/// C does not answer this: src/sentry.js hands it on as it came.
+/// 「[Opus 5.5] C does not answer this: src/sentry.js hands it on as it came.」
 fn handed_on() -> Result<Response> {
     let mut resp = Response::error("not C's to answer", 404)?;
     resp.headers_mut().set(HANDS_ON, "1")?;
