@@ -51,7 +51,7 @@ export default Sentry.withSentry(options, {
         // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
         if (request.method === "GET" && url.pathname === "/laye/collected") {
           const behind = await fetch(asIt);
-          // C not answering is no reason to show the person less than they saw before.
+          // 「[Opus 5.5] C not answering is no reason to show the person less than they saw before.」
           if (!answered.ok) return behind;
           if (!behind.ok) return answered;
           return Response.json(merged(await answered.json(), await behind.json()));
