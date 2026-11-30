@@ -30,6 +30,19 @@ export function merged(atC, behind) {
   return { collected: [...of(atC), ...of(behind)] };
 }
 
+// 「[Opus 5.5] The row as the laye behind C draws it, with what C left on it: its items」
+// 「[Opus 5.5] after the row's own. C's alone when the laye behind C did not answer.」
+export function onTheRow(behind, atC) {
+  const row = behind && Array.isArray(behind.items) ? behind : { items: [], deploys: [] };
+  const mine = atC && Array.isArray(atC.items) ? atC.items : [];
+  return { ...row, items: [...row.items, ...mine] };
+}
+
+// 「[Opus 5.5] Whether the row is asked as JSON, the only way news is read off it.」
+export function rowAsJson(url, method) {
+  return method === "GET" && url.pathname === "/am/statusline" && url.searchParams.get("format") === "json";
+}
+
 // "so comms stay online, even when working on a QNTX heavily"
 // 「[Opus 5.5] Where a person watches what waits on them, as mycelia holds it.」
 export const WATCH = "/laye/collected/watch";

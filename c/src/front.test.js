@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOfC, events, handedOn, merged } from "./front.js";
+import { askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -67,6 +67,20 @@ test("what the laye behind C says on its watch is read event by event", () => {
   const second = events(first.rest + 'ected":[{"did":"a"}]}\n\n');
   assert.deepEqual(second.events, ['{"collected":[{"did":"a"}]}']);
   assert.equal(second.rest, "");
+});
+
+// 「[Opus 5.5] News reaches a session off the row: the laye behind C's row, C's items after.」
+test("what C left on the row stands after the row's own", () => {
+  const behind = { items: [{ name: "QNTX" }], deploys: [{ plugin: "p" }] };
+  assert.deepEqual(onTheRow(behind, { items: [{ id: "n-1" }] }), {
+    items: [{ name: "QNTX" }, { id: "n-1" }],
+    deploys: [{ plugin: "p" }],
+  });
+  assert.deepEqual(onTheRow(null, { items: [{ id: "n-1" }] }), { items: [{ id: "n-1" }], deploys: [] });
+  const at = (href) => new URL(href);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline?format=json"), "GET"), true);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline?format=tmux"), "GET"), false);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline/n-1"), "GET"), false);
 });
 
 test("a C that is told no name for laye hands nothing on", () => {
