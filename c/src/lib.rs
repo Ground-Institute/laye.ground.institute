@@ -134,12 +134,20 @@ impl Peer {
                     Ok(who) => who,
                     Err(why) => return Response::error(why, 401),
                 };
-            let body = req.bytes().await?;
             let held = laye_said::collected::Collections {
                 kept: &kept,
                 laye: &did,
             };
-            return answered(said::person_answer(&held, asked, &person, &level, &body, now).await);
+            if matches!(asked, said::Asked::Watch) {
+                return self.watching(&held, &person, &level).await;
+            }
+            let body = req.bytes().await?;
+            let changes = matches!(asked, said::Asked::Act { .. });
+            let answer = said::person_answer(&held, asked, &person, &level, &body, now).await;
+            if changes && matches!(answer, said::Answer::Said(200, _)) {
+                self.tell_watchers(&held).await;
+            }
+            return answered(answer);
         }
         let subject =
             match said::signer(&kept, authorization.as_deref(), &origins, now).await {
@@ -168,8 +176,65 @@ impl Peer {
             kept: &kept,
             admitters,
         };
-        answered(said::answer(&held, &names, asked, &subject, &body, now).await)
+        let changes = matches!(
+            asked,
+            said::Asked::Send { .. } | said::Asked::Received { .. } | said::Asked::Import
+        );
+        let answer = said::answer(&held, &names, asked, &subject, &body, now).await;
+        if changes && matches!(answer, said::Answer::Said(200, _)) {
+            self.tell_watchers(&held).await;
+        }
+        answered(answer)
     }
+
+    // "so comms stay online, even when working on a QNTX heavily"
+    /// 「[Opus 5.5] A person watching what waits on them: a WebSocket C keeps while C」
+    /// 「[Opus 5.5] sleeps, tagged with who they are, handed what waits on them now.」
+    async fn watching(&self, held: &Held_<'_>, person: &str, level: &str) -> Result<Response> {
+        let pair = WebSocketPair::new()?;
+        self.state
+            .accept_websocket_with_tags(&pair.server, &[WATCH, person]);
+        pair.server.serialize_attachment(Watcher {
+            person: person.to_string(),
+            level: level.to_string(),
+        })?;
+        if let Ok(seen) = held.shown_to(person, level).await {
+            pair.server
+                .send_with_str(serde_json::json!({ "collected": seen }).to_string())?;
+        }
+        Response::from_websocket(pair.client)
+    }
+
+    /// 「[Opus 5.5] Each person watching is handed what waits on them, whole, as it is now.」
+    async fn tell_watchers(&self, held: &Held_<'_>) {
+        for ws in self.state.get_websockets_with_tag(WATCH) {
+            let Ok(Some(who)) = ws.deserialize_attachment::<Watcher>() else {
+                continue;
+            };
+            match held.shown_to(&who.person, &who.level).await {
+                Ok(seen) => {
+                    let said = serde_json::json!({ "collected": seen }).to_string();
+                    if let Err(e) = ws.send_with_str(said) {
+                        console_error!("what waits on {} was not handed to its watch: {e}", who.person);
+                    }
+                }
+                Err(why) => console_error!("what waits on {} was not read: {why}", who.person),
+            }
+        }
+    }
+}
+
+/// 「[Opus 5.5] What C keeps of what is said, as Peer::said holds it.」
+type Held_<'a> = laye_said::collected::Collections<'a, kept::Kept<kept::InStorage>>;
+
+/// 「[Opus 5.5] The tag every watch of what waits carries, beside the person it is for.」
+const WATCH: &str = "watch";
+
+/// 「[Opus 5.5] Who a watch is for, kept with it while C sleeps.」
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Watcher {
+    person: String,
+    level: String,
 }
 
 /// 「[Opus 5.5] C's answer as a response; one that is not C's goes on.」

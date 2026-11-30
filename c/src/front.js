@@ -30,6 +30,27 @@ export function merged(atC, behind) {
   return { collected: [...of(atC), ...of(behind)] };
 }
 
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Opus 5.5] Where a person watches what waits on them, as mycelia holds it.」
+export const WATCH = "/laye/collected/watch";
+
+// 「[Opus 5.5] The events whole in what an event stream said so far, and what is left of」
+// 「[Opus 5.5] it: each event's data, or null for one that carries none (laye saying it is」
+// 「[Opus 5.5] still there), as mycelia reads them (pushed.d nextEvent).」
+export function events(said) {
+  const out = [];
+  let rest = said;
+  for (;;) {
+    const end = rest.indexOf("\n\n");
+    if (end < 0) break;
+    const event = rest.slice(0, end);
+    rest = rest.slice(end + 2);
+    const data = event.startsWith("data: ") ? event.slice("data: ".length) : null;
+    out.push(data);
+  }
+  return { events: out, rest };
+}
+
 export function askedOfC(url, method) {
   const path = url.pathname;
   // "ok, i agree with the plan"
