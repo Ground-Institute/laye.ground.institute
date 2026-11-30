@@ -118,6 +118,29 @@ impl Peer {
         let origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
         let now = (js_sys::Date::now() / 1000.0) as u64;
         let authorization = req.headers().get("Authorization")?;
+        // "ok, i agree with the plan"
+        // 「[Opus 5.5] A person's own: their session, as the laye that signed them in issued」
+        // 「[Opus 5.5] it (SESSIONS_FROM), and what C keeps of what waits on them.」
+        if said::of_a_person(&asked) {
+            let Some(bearer) = authorization
+                .as_deref()
+                .and_then(|a| a.strip_prefix("Bearer "))
+            else {
+                return handed_on();
+            };
+            let from = self.env.var("SESSIONS_FROM")?.to_string();
+            let (person, level) =
+                match laye_said::sessions::bearer_of(bearer.trim(), &from, now) {
+                    Ok(who) => who,
+                    Err(why) => return Response::error(why, 401),
+                };
+            let body = req.bytes().await?;
+            let held = laye_said::collected::Collections {
+                kept: &kept,
+                laye: &did,
+            };
+            return answered(said::person_answer(&held, asked, &person, &level, &body, now).await);
+        }
         let subject =
             match said::signer(&kept, authorization.as_deref(), &origins, now).await {
                 Ok(Some(subject)) => subject,
@@ -145,22 +168,25 @@ impl Peer {
             kept: &kept,
             admitters,
         };
-        match said::answer(&held, &names, asked, &subject, &body, now).await {
-            said::Answer::Said(status, words) => {
-                let resp = if status == 200 {
-                    Response::ok(words)?
-                } else {
-                    Response::error(words, status)?
-                };
-                let mut resp = resp;
-                if status == 200 {
-                    resp.headers_mut()
-                        .set("Content-Type", "application/json")?;
-                }
-                Ok(resp)
+        answered(said::answer(&held, &names, asked, &subject, &body, now).await)
+    }
+}
+
+/// C's answer as a response; one that is not C's goes on.
+fn answered(answer: said::Answer) -> Result<Response> {
+    match answer {
+        said::Answer::Said(status, words) => {
+            let mut resp = if status == 200 {
+                Response::ok(words)?
+            } else {
+                Response::error(words, status)?
+            };
+            if status == 200 {
+                resp.headers_mut().set("Content-Type", "application/json")?;
             }
-            said::Answer::HandOn => handed_on(),
+            Ok(resp)
         }
+        said::Answer::HandOn => handed_on(),
     }
 }
 

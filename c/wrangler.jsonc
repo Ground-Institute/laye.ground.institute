@@ -35,7 +35,10 @@
     // "ok, i agree with the plan"
     // 「[Opus 5.5] The keys whose signature admits a session's key at C, as laye's settings」
     // 「[Opus 5.5] on q and l name them: ~/.qntx/key, the key the person said yes to.」
-    "ADMITTERS": "did:key:z6Mkgd5ZWqSDMVv4xSpBy4r4XJGZcbkiW26T5gitEmZ4be7a"
+    "ADMITTERS": "did:key:z6Mkgd5ZWqSDMVv4xSpBy4r4XJGZcbkiW26T5gitEmZ4be7a",
+    // 「[Opus 5.5] The laye that signs a person in, whose sessions C takes: q's, as its」
+    // 「[Opus 5.5] /.well-known/oauth-authorization-server names it, until signing in is C's.」
+    "SESSIONS_FROM": "did:key:z6MkuKhXTDsiRjn13aiv3QZR5XBJvKJn8B2sG8Cq6sADdCj9"
   },
   "observability": { "enabled": true }
 }
