@@ -7,17 +7,10 @@ The Ground Institute for Artificial Intelligence
 
 Governance over this [[laye network]]
 
-## The user stories, in the owner's words
+## The LGI stories, in the owner's words
 
 1. the story of the one who administers laye.ground.institute (lgi)
 2. the story of Alice and Bob placing belief of trust into lgi
-3. the story of Bob being OK with Alice looking at the transcripts of its named Agent: Robert
-4. the story of of Alice knowing it's ok to read transcripts of Robert by Bob and actually doing it.
-5. the story of trusting Robert's historical record somehow by running check we provide or using your own checks or simply reading the transcripts
-6. Stories 3,4,5, but for Bob looking into Allister
-7. the story of Alice saying a named Agent of Bob (Robert) is allowed to speak to a named Agent of Alice (Allister) and how much. and under what kind of authorization (does it require another finger press or not, do you want it to be managed by QNTX collected send's)
-8. The intended act of speaking happening and the release of the word being controlled by a human who's agent would be impacted (inbound).
-
 
 ## How Alice comes to know Robert, in the owner's words
 
