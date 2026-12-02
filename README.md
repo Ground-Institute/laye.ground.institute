@@ -1,10 +1,6 @@
 # Laye Ground Institute
 
-The Ground Institute for Artificial Intelligence 
-
-
-## Laye Ground Institute
-
+The Ground Institute for Artificial Intelligence.
 Governance over this [[laye network]]
 
 ## The LGI stories, in the owner's words
