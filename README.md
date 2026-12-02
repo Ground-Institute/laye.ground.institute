@@ -1,4 +1,4 @@
-# Ground Institute
+# Laye Ground Institute
 
 The Ground Institute for Artificial Intelligence 
 
