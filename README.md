@@ -81,7 +81,6 @@ Of what was said on 2026-11-26:
 "why does it point to a specific qntx backend"
 
 "laye needs to keep being there when qntx is down"
-
 "ok, so i want C to be the one"
 
 「[Opus 5.5] The lines below are not quotes. Each is an interpretation and carries its id.」
