@@ -77,9 +77,6 @@ Of what was said on 2026-11-26:
 "that laye itself laye ground institue itself has its own pbt governing itself, and you can see it on github, and that is what verified means"
 
 "laye owns identity, laye owns login, laye owns A2A"
-
-"why does it point to a specific qntx backend"
-
 "laye needs to keep being there when qntx is down"
 "ok, so i want C to be the one"
 
