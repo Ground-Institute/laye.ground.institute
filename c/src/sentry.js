@@ -8,18 +8,12 @@
 // as Proxies, which Sentry's wrappers cannot set their context on, so the Rust
 // Peer is held inside a plain class rather than wrapped itself.」
 
-import * as Sentry from "@sentry/cloudflare";
+import { durableObject, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
 import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
 
-const options = (env) => ({
-  dsn: env.SENTRY_DSN,
-  environment: "c-stack",
-  tracesSampleRate: 1.0,
-  enableLogs: true,
-  sendDefaultPii: false,
-});
+const reporting = (env) => ({ dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
 
 class HeldPeer extends DurableObject {
   constructor(ctx, env) {
@@ -131,9 +125,9 @@ async function watched(request, peer) {
   });
 }
 
-export const Peer = Sentry.instrumentDurableObjectWithSentry(options, HeldPeer);
+export const Peer = durableObject(reporting, HeldPeer);
 
-export default Sentry.withSentry(options, {
+export default worker(reporting, {
   async fetch(request, env) {
     const url = new URL(request.url);
     // "ok, so i want C to be the one"
