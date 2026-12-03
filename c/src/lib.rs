@@ -139,21 +139,20 @@ impl Peer {
                 return handed_on();
             };
             let from = self.env.var("SESSIONS_FROM")?.to_string();
-            let (person, level) =
-                match laye_said::sessions::bearer_of(bearer.trim(), &from, now) {
-                    Ok(who) => who,
-                    Err(why) => return Response::error(why, 401),
-                };
+            let who = match said::who_bears(bearer.trim(), &from, now) {
+                Ok(who) => who,
+                Err(why) => return Response::error(why, 401),
+            };
             let held = laye_said::collected::Collections {
                 kept: &kept,
                 laye: &did,
             };
             if matches!(asked, said::Asked::Watch) {
-                return self.watching(&held, &person, &level).await;
+                return self.watching(&held, &who.person, &who.level).await;
             }
             let body = req.bytes().await?;
             let changes = matches!(asked, said::Asked::Act { .. });
-            let answer = said::person_answer(&held, asked, &person, &level, &body, now).await;
+            let answer = said::person_answer(&held, asked, &who, &body, now).await;
             if changes && matches!(answer, said::Answer::Said(200, _)) {
                 self.tell_watchers(&held).await;
             }

@@ -11,6 +11,7 @@
 
 use laye_said::collected::{Collections, Whose};
 use laye_said::names::Names;
+use laye_said::sessions::Who;
 use laye_said::{Op, Store, jwt};
 use serde_json::{Value, json};
 
@@ -235,17 +236,32 @@ pub fn of_a_person(asked: &Asked<'_>) -> bool {
     matches!(asked, Asked::Collected | Asked::Act { .. } | Asked::Watch)
 }
 
+// "laye decides who a person is, by one id"
+/// 「[Opus 5.5] Who a bearer is: the session mycelia's door collected, or the one laye's app」
+/// 「[Opus 5.5] holds. Their id, and the route they came in by.」
+pub fn who_bears(token: &str, laye: &str, now: u64) -> Result<Who, String> {
+    laye_said::sessions::door_who(token, laye, now).or_else(|door| {
+        laye_said::sessions::who(token, laye, now).map_err(|session| format!("{door}; {session}"))
+    })
+}
+
 /// 「[Opus 5.5] C's answer to what a person asked in their session, or that it goes on:」
 /// 「[Opus 5.5] what C keeps of what waits on them, and their press on what C keeps. What」
 /// 「[Opus 5.5] C keeps nothing of for that agent is the laye behind C's to act on.」
 pub async fn person_answer<S: Store>(
     held: &Collections<'_, S>,
     asked: Asked<'_>,
-    person: &str,
-    level: &str,
+    who: &Who,
     body: &[u8],
     now: u64,
 ) -> Answer {
+    // 「[Opus 5.5] Whose it is goes by their id. What is said of them names the route they」
+    // 「[Opus 5.5] came in by, as laye says it.」
+    let (person, level, by) = (
+        who.person.as_str(),
+        who.level.as_str(),
+        who.route.as_str(),
+    );
     let failed = |why: String| Answer::Said(503, why);
     match asked {
         Asked::Collected => match held.shown_to(person, level).await {
@@ -271,11 +287,11 @@ pub async fn person_answer<S: Store>(
             if !held.theirs(&did, person, level).await {
                 return Answer::Said(
                     403,
-                    json!({ "error": format!("what waits for {did} is not {person}'s to act on") })
+                    json!({ "error": format!("what waits for {did} is not {by}'s to act on") })
                         .to_string(),
                 );
             }
-            match held.act(&did, collection.as_deref(), &act, person, now).await {
+            match held.act(&did, collection.as_deref(), &act, by, now).await {
                 Ok(mut after) if after.len() == 1 => {
                     Answer::Said(200, json!(after.remove(0)).to_string())
                 }
@@ -441,7 +457,7 @@ pub async fn answer<S: Store, N: Store>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Asked, answer, asked, person_answer, signer};
+    use super::{Answer, Asked, Who, answer, asked, person_answer, signer, who_bears};
     use crate::kept::Kept;
     use crate::kept::tests::Held;
     use laye_said::Store;
@@ -663,6 +679,7 @@ mod tests {
             &jwt::Claims {
                 iss: did_of(&signs_in),
                 sub: "sbvh".into(),
+                route: "github:1".into(),
                 aud: vec![laye_said::sessions::SESSION_AUD.into()],
                 exp: NOW + 600,
                 jti: jwt::fresh_jti(),
@@ -671,15 +688,15 @@ mod tests {
             },
         )
         .unwrap();
-        let (person, level) =
-            laye_said::sessions::bearer_of(&session, &did_of(&signs_in), NOW).unwrap();
+        let who = who_bears(&session, &did_of(&signs_in), NOW).unwrap();
+        assert_eq!((who.person.as_str(), who.route.as_str()), ("sbvh", "github:1"));
         assert!(
-            laye_said::sessions::bearer_of(&session, &did_of(&yes), NOW).is_err(),
+            who_bears(&session, &did_of(&yes), NOW).is_err(),
             "a session another laye issued is taken"
         );
 
         let Answer::Said(200, shown) =
-            person_answer(&held, Asked::Collected, &person, &level, b"", NOW).await
+            person_answer(&held, Asked::Collected, &who, b"", NOW).await
         else {
             panic!("the person was not shown what C keeps");
         };
@@ -689,8 +706,7 @@ mod tests {
         let released = match person_answer(
             &held,
             Asked::Act { named: Some("release") },
-            &person,
-            &level,
+            &who,
             press.as_bytes(),
             NOW,
         )
@@ -701,14 +717,17 @@ mod tests {
             Answer::HandOn => panic!("the person's release was handed on"),
         };
         assert!(released.contains(&did_of(&slate)), "{released}");
+        // 「[Opus 5.5] The news names who released it by how they came in, and not by an id.」
+        let news = kept.under(laye_said::collected::NEWS).await.unwrap();
+        let news = String::from_utf8(news[0].1.value.clone()).unwrap();
+        assert!(news.contains("github:1 to Slate"), "{news}");
 
         let elsewhere = format!(r#"{{"to":"{}"}}"#, did_of(&alder));
         assert!(matches!(
             person_answer(
                 &held,
                 Asked::Act { named: Some("release") },
-                &person,
-                &level,
+                &who,
                 elsewhere.as_bytes(),
                 NOW,
             )
@@ -765,8 +784,14 @@ mod tests {
             ("another", false),
             ("github:3", false),
         ] {
+            let who = Who {
+                person: person.into(),
+                route: person.into(),
+                level: "USER".into(),
+                until: NOW + 600,
+            };
             let Answer::Said(200, shown) =
-                person_answer(&held, Asked::Collected, person, "USER", b"", NOW).await
+                person_answer(&held, Asked::Collected, &who, b"", NOW).await
             else {
                 panic!("{person} was not answered");
             };
