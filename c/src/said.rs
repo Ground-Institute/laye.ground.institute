@@ -53,7 +53,16 @@ pub enum Asked<'a> {
 
 /// 「[Opus 5.5] What may be brought to C by Import: who is admitted, who holds which name,」
 /// 「[Opus 5.5] whose key is whose, and who a person is shown as, as laye-said keeps them.」
-const IMPORTED: [&str; 5] = ["/admitted/", "/names/", "/named/", "/keys/", "/people/"];
+// "laye decides who a person is, by one id"
+/// 「[Opus 5.5] And which of laye's Users each route reaches, so one human is one person here.」
+const IMPORTED: [&str; 6] = [
+    "/admitted/",
+    "/names/",
+    "/named/",
+    "/keys/",
+    "/people/",
+    laye_said::people::ROUTES,
+];
 
 /// 「[Opus 5.5] What a person does with what waits for an agent.」
 const ACTS: [&str; 5] = ["release", "hold", "later", "cancel", "edit"];
@@ -706,6 +715,63 @@ mod tests {
             .await,
             Answer::HandOn
         ));
+    }
+
+    // "laye decides who a person is, by one id"
+    // 「[Opus 5.5] What waits for a person's agent is theirs at C by any route of their User,」
+    // 「[Opus 5.5] as brought from laye, and by its id. It is nobody else's.」
+    #[wasm_bindgen_test]
+    async fn what_c_keeps_is_a_persons_by_any_route_of_their_user() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        let said_yes = serde_json::json!({
+            "person": "google:1", "level": "USER", "label": "l", "at": 1, "by": "did:key:laye"
+        })
+        .to_string();
+        let brought = serde_json::json!({
+            format!("/keys/{}", did_of(&yes)): said_yes,
+            "/routes/google:1": "one",
+            "/routes/github:1": "one",
+            "/routes/github:2": "another",
+        })
+        .to_string();
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("whose each route is was not brought to C");
+        };
+        let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
+        answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await;
+        answer(&held, &names, Asked::Name, &did_of(&slate), br#"{"name":"Slate"}"#, NOW).await;
+        let body = br#"{"message":{"parts":[{"text":"the build on k is red"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("C did not keep what was said to Slate");
+        };
+        for (person, theirs) in [
+            ("google:1", true),
+            ("github:1", true),
+            ("one", true),
+            ("github:2", false),
+            ("another", false),
+            ("github:3", false),
+        ] {
+            let Answer::Said(200, shown) =
+                person_answer(&held, Asked::Collected, person, "USER", b"", NOW).await
+            else {
+                panic!("{person} was not answered");
+            };
+            assert_eq!(shown.contains(&did_of(&slate)), theirs, "{person}: {shown}");
+        }
     }
 
     // 「[Opus 5.5] What C takes itself is A2A's send and Task to a name, and the receiver's」
