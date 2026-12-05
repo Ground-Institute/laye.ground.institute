@@ -414,6 +414,14 @@ pub async fn answer<S: Store, N: Store>(
                 Ok(None) => return Answer::HandOn,
                 Err(why) => return failed(why),
             };
+            // 「[Fable 5.2] A name C keeps for a key it never admitted is no session C named:」
+            // 「[Fable 5.2] it is a node's own agent, whose name is the node's to give. What is」
+            // 「[Fable 5.2] said to it goes on, to the node that hands it back with whose it is.」
+            match held.kept.get(&format!("/admitted/{did}")).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return Answer::HandOn,
+                Err(why) => return failed(why),
+            }
             let Ok(send) = serde_json::from_slice::<Value>(body) else {
                 return Answer::HandOn;
             };
@@ -617,6 +625,7 @@ mod tests {
     async fn names_kept_elsewhere_come_to_c_once() {
         let kept = Kept(Held::default());
         let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let hearth = laye_me::fresh();
         let held = Collections {
             kept: &kept,
             laye: "did:key:c",
@@ -625,9 +634,14 @@ mod tests {
             kept: &kept,
             admitters: vec![did_of(&yes)],
         };
+        // 「[Fable 5.2] Slate is a session: its admission comes with its name. Hearth is a」
+        // 「[Fable 5.2] node's own agent: its name was the node's to give, and no key admitted it.」
         let brought = serde_json::json!({
+            format!("/admitted/{}", did_of(&slate)): serde_json::json!({ "label": "Slate", "by": did_of(&yes), "at": 1 }).to_string(),
             "/names/slate": serde_json::json!({ "name": "Slate", "did": did_of(&slate), "at": 1 }).to_string(),
             format!("/named/{}", did_of(&slate)): "/names/slate",
+            "/names/hearth": serde_json::json!({ "name": "Hearth", "did": did_of(&hearth), "at": 1 }).to_string(),
+            format!("/named/{}", did_of(&hearth)): "/names/hearth",
         })
         .to_string();
 
@@ -641,13 +655,13 @@ mod tests {
         else {
             panic!("the admitter's key did not bring the names");
         };
-        assert_eq!(first, r#"{"already":0,"kept":2}"#);
+        assert_eq!(first, r#"{"already":0,"kept":5}"#);
         let Answer::Said(200, again) =
             answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
         else {
             panic!("bringing the same names again was refused");
         };
-        assert_eq!(again, r#"{"already":2,"kept":0}"#, "nothing kept is written over");
+        assert_eq!(again, r#"{"already":5,"kept":0}"#, "nothing kept is written over");
         let Answer::Said(400, _) = answer(
             &held,
             &names,
@@ -667,6 +681,13 @@ mod tests {
         else {
             panic!("what was said to a name brought to C was not kept by C");
         };
+        // 「[Fable 5.2] What is said to a name whose key C never admitted goes on: to the node」
+        // 「[Fable 5.2] whose agent it is, which hands it back with whose it is. Kept by C, it」
+        // 「[Fable 5.2] waited on a person C could not name, and its release was refused.」
+        assert!(matches!(
+            answer(&held, &names, Asked::Send { name: "Hearth" }, &did_of(&alder), body, NOW).await,
+            Answer::HandOn
+        ));
 
         // "the problem is simple comprehension, i dont have it the way its given to me"
         // 「[Opus 5.5] What C holds of names is handed to a key that admits, and to no other.」
