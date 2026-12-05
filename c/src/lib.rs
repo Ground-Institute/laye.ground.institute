@@ -193,6 +193,13 @@ impl Peer {
         if changes && matches!(answer, said::Answer::Said(200, _)) {
             self.tell_watchers(&held).await;
         }
+        // 「[Fable 5.2] What C hands on is answered behind C, which is presented the same」
+        // 「[Fable 5.2] signature: C lets go of the one it took.」
+        if matches!(answer, said::Answer::HandOn)
+            && let Err(why) = said::let_go(&kept, authorization.as_deref(), &origins, now).await
+        {
+            return Response::error(why, 503);
+        }
         answered(answer)
     }
 
