@@ -191,6 +191,25 @@ async fn named<S: Store>(kept: &S, name: &str) -> Result<Option<(String, String)
     }))
 }
 
+/// 「[Fable 5.2] A signature C took of a request it then hands on is one C answered nothing」
+/// 「[Fable 5.2] with: the laye behind C is presented it next and asks C of it first, and C」
+/// 「[Fable 5.2] refused its own second look. C lets go of it. Presented once still holds」
+/// 「[Fable 5.2] where the request is answered, by whoever answers it.」
+pub async fn let_go<S: Store>(
+    kept: &S,
+    authorization: Option<&str>,
+    origins: &[String],
+    now: u64,
+) -> Result<(), String> {
+    let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
+        return Ok(());
+    };
+    let claims = jwt::signer(token.trim(), origins, now)?;
+    kept.txn(&[], vec![Op::Delete(format!("{SEEN}{}", claims.jti))])
+        .await?;
+    Ok(())
+}
+
 /// 「[Opus 5.5] A context for what is said without one: a UUID, as A2A writes one.」
 fn new_context() -> String {
     let hex = jwt::fresh_jti();
@@ -503,7 +522,7 @@ pub async fn answer<S: Store, N: Store>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Asked, Who, answer, asked, person_answer, signer, who_bears};
+    use super::{Answer, Asked, Who, answer, asked, let_go, person_answer, signer, who_bears};
     use crate::kept::Kept;
     use crate::kept::tests::Held;
     use laye_said::Store;
@@ -615,6 +634,28 @@ mod tests {
             answer(&held, &names, Asked::Send { name: "Birch" }, &subject, body, NOW).await,
             Answer::HandOn
         ));
+    }
+
+    // 「[Fable 5.2] What C hands on, the laye behind C asks C of again, signed as it came.」
+    // 「[Fable 5.2] C let go of the signature it took, so its second look hands on too, and」
+    // 「[Fable 5.2] the say is answered behind C. Kept, C answered that second look 401:」
+    // 「[Fable 5.2] "the signature … was already presented".」
+    #[wasm_bindgen_test]
+    async fn a_signature_c_hands_on_is_presented_again_behind_c() {
+        let kept = Kept(Held::default());
+        let alder = laye_me::fresh();
+        let authorization = signed(&alder);
+        let origins = vec![LAYE.to_string()];
+        let taken = signer(&kept, Some(&authorization), &origins, NOW).await;
+        assert_eq!(taken.unwrap().unwrap(), did_of(&alder));
+        assert!(
+            signer(&kept, Some(&authorization), &origins, NOW).await.is_err(),
+            "a signature is taken once"
+        );
+        let_go(&kept, Some(&authorization), &origins, NOW).await.unwrap();
+        let again = signer(&kept, Some(&authorization), &origins, NOW).await;
+        assert_eq!(again.unwrap().unwrap(), did_of(&alder));
+        let_go(&kept, None, &origins, NOW).await.unwrap();
     }
 
     // "ok, i agree with the plan"
