@@ -39,6 +39,10 @@ pub enum Asked<'a> {
     /// 「[Opus 5.5] `POST /laye/kept/import`: admissions and names kept elsewhere, brought」
     /// 「[Opus 5.5] to C once by a key that admits, each where C keeps none yet.」
     Import,
+    // "the problem is simple comprehension, i dont have it the way its given to me"
+    /// 「[Opus 5.5] `POST /laye/kept/export`: who C admitted and the names it holds, handed to」
+    /// 「[Opus 5.5] a key that admits, so the laye behind C knows an agent by its name too.」
+    Export,
     /// 「[Opus 5.5] `GET /laye/collected`: what waits for the agents a person sees.」
     Collected,
     /// 「[Opus 5.5] `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:」
@@ -65,6 +69,9 @@ const IMPORTED: [&str; 6] = [
     laye_said::people::ROUTES,
 ];
 
+/// 「[Opus 5.5] What C hands by Export: who it admitted and the names it holds.」
+const EXPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
+
 /// 「[Opus 5.5] What a person does with what waits for an agent.」
 const ACTS: [&str; 5] = ["release", "hold", "later", "cancel", "edit"];
 
@@ -78,6 +85,9 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
     }
     if method == "POST" && path == "/laye/kept/import" {
         return Some(Asked::Import);
+    }
+    if method == "POST" && path == "/laye/kept/export" {
+        return Some(Asked::Export);
     }
     if method == "GET" && path == "/laye/collected" {
         return Some(Asked::Collected);
@@ -284,6 +294,14 @@ pub async fn person_answer<S: Store>(
             if kept.is_empty() {
                 return Answer::HandOn;
             }
+            // "why cant i deny it"
+            // 「[Opus 5.5] A collection C does not hold is the laye behind C's, even where C holds」
+            // 「[Opus 5.5] others for the same key: q's laye puts a key to admit before its ROOT.」
+            if let Some(id) = collection.as_deref()
+                && !kept.iter().any(|(key, _)| key.rsplit('/').next() == Some(id))
+            {
+                return Answer::HandOn;
+            }
             if !held.theirs(&did, person, level).await {
                 return Answer::Said(
                     403,
@@ -369,6 +387,26 @@ pub async fn answer<S: Store, N: Store>(
                 }
             }
             Answer::Said(200, json!({ "kept": kept, "already": already }).to_string())
+        }
+        Asked::Export => {
+            if !names.admitters.iter().any(|a| a == subject) {
+                return Answer::Said(
+                    403,
+                    format!("{subject} is not a key laye takes to admit, and only such a key is handed what C admitted"),
+                );
+            }
+            let mut handed = std::collections::BTreeMap::new();
+            for prefix in EXPORTED {
+                match held.kept.under(prefix).await {
+                    Ok(kvs) => {
+                        for (key, kv) in kvs {
+                            handed.insert(key, String::from_utf8_lossy(&kv.value).into_owned());
+                        }
+                    }
+                    Err(why) => return failed(why),
+                }
+            }
+            Answer::Said(200, json!(handed).to_string())
         }
         Asked::Send { name } => {
             let (did, called) = match named(held.kept, name).await {
@@ -629,6 +667,26 @@ mod tests {
         else {
             panic!("what was said to a name brought to C was not kept by C");
         };
+
+        // "the problem is simple comprehension, i dont have it the way its given to me"
+        // 「[Opus 5.5] What C holds of names is handed to a key that admits, and to no other.」
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Export, &did_of(&alder), b"", NOW).await
+        else {
+            panic!("a key that does not admit was handed what C admitted");
+        };
+        let Answer::Said(200, handed) =
+            answer(&held, &names, Asked::Export, &did_of(&yes), b"", NOW).await
+        else {
+            panic!("the admitter's key was not handed what C holds");
+        };
+        let handed: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&handed).unwrap();
+        assert_eq!(
+            handed.get(&format!("/named/{}", did_of(&slate))).map(String::as_str),
+            Some("/names/slate")
+        );
+        assert!(handed.contains_key("/names/slate"));
     }
 
     // "ok, i agree with the plan"
@@ -721,6 +779,16 @@ mod tests {
         let news = kept.under(laye_said::collected::NEWS).await.unwrap();
         let news = String::from_utf8(news[0].1.value.clone()).unwrap();
         assert!(news.contains("github:1 to Slate"), "{news}");
+
+        // "why cant i deny it"
+        // 「[Opus 5.5] A press on a collection C does not hold goes on to the laye behind C, though」
+        // 「[Opus 5.5] C holds others for the same key.」
+        let not_c = format!(r#"{{"to":"{}","collection":"46ba13e0a158f7b8"}}"#, did_of(&slate));
+        assert!(matches!(
+            person_answer(&held, Asked::Act { named: Some("cancel") }, &who, not_c.as_bytes(), NOW)
+                .await,
+            Answer::HandOn
+        ));
 
         let elsewhere = format!(r#"{{"to":"{}"}}"#, did_of(&alder));
         assert!(matches!(

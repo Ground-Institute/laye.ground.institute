@@ -29,6 +29,7 @@ test("what is said to a name is asked of C first, and nothing else is", () => {
   assert.equal(askedOfC(laye("/i/name"), "POST"), true);
   assert.equal(askedOfC(laye("/i/name"), "GET"), false);
   assert.equal(askedOfC(laye("/laye/kept/import"), "POST"), true);
+  assert.equal(askedOfC(laye("/laye/kept/export"), "POST"), true);
   for (const [path, method] of [
     ["/a2a/Slate/message:send", "GET"],
     ["/a2a/message:send", "POST"],
