@@ -68,7 +68,7 @@ export function askedOfC(url, method) {
   const path = url.pathname;
   // "ok, i agree with the plan"
   // 「[Opus 5.5] A session admitted, and the name it takes, are C's to keep too.」
-  if (method === "POST" && (path === "/auth/admit" || path === "/i/name" || path === "/laye/kept/import")) {
+  if (method === "POST" && (path === "/auth/admit" || path === "/i/name" || path === "/laye/kept/import" || path === "/laye/kept/export")) {
     return true;
   }
   // 「[Opus 5.5] What waits on a person, and their press on it: C's for what C keeps.」
