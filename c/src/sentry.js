@@ -8,18 +8,12 @@
 // as Proxies, which Sentry's wrappers cannot set their context on, so the Rust
 // Peer is held inside a plain class rather than wrapped itself.」
 
-import * as Sentry from "@sentry/cloudflare";
+import { durableObject, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { handedOn } from "./front.js";
+import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
 
-const options = (env) => ({
-  dsn: env.SENTRY_DSN,
-  environment: "c-stack",
-  tracesSampleRate: 1.0,
-  enableLogs: true,
-  sendDefaultPii: false,
-});
+const reporting = (env) => ({ dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
 
 class HeldPeer extends DurableObject {
   constructor(ctx, env) {
@@ -30,18 +24,146 @@ class HeldPeer extends DurableObject {
   fetch(request) {
     return this.peer.fetch(request);
   }
+
+  // 「[Opus 5.5] A watch of what waits on a person is a WebSocket C keeps while it sleeps」
+  // 「[Opus 5.5] (src/lib.rs watching): it only hands to the person, and hears nothing.」
+  webSocketMessage() {}
+
+  webSocketClose(ws, code, reason) {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // 「[Opus 5.5] Closed already.」
+    }
+  }
+
+  webSocketError() {}
 }
 
-export const Peer = Sentry.instrumentDurableObjectWithSentry(options, HeldPeer);
+// 「[Opus 5.5] How often a watch says it is still there with nothing new: mycelia takes a」
+// 「[Opus 5.5] watch silent for 90 s as gone (pushed.d SILENT_SECONDS), laye says so every 25.」
+const STILL_THERE = 25_000;
 
-export default Sentry.withSentry(options, {
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Opus 5.5] A person's watch at laye's name, as an event stream, as mycelia holds it:」
+// 「[Opus 5.5] each event what waits on them whole, C's and the laye behind C's, merged.」
+async function watched(request, peer) {
+  const authorization = request.headers.get("Authorization") || "";
+  const toC = await peer.fetch("https://c" + WATCH, {
+    headers: { Upgrade: "websocket", Authorization: authorization },
+  });
+  const behind = await fetch(request);
+  const ws = toC.webSocket;
+  if (!ws) return behind;
+  ws.accept();
+
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+  let atC = { collected: [] };
+  let fromBehind = { collected: [] };
+  let open = true;
+  const write = (text) => {
+    if (!open) return;
+    writer.write(encoder.encode(text)).catch(() => {
+      open = false;
+    });
+  };
+  const say = () => write(`data: ${JSON.stringify(merged(atC, fromBehind))}\n\n`);
+  const still = setInterval(() => write(": still here\n\n"), STILL_THERE);
+  const end = () => {
+    if (!open) return;
+    open = false;
+    clearInterval(still);
+    writer.close().catch(() => {});
+    try {
+      ws.close(1000, "the watch ended");
+    } catch {
+      // 「[Opus 5.5] Closed already.」
+    }
+  };
+
+  ws.addEventListener("message", (e) => {
+    try {
+      atC = JSON.parse(e.data);
+      say();
+    } catch {
+      // 「[Opus 5.5] What C handed is not what waits: kept as it was.」
+    }
+  });
+  ws.addEventListener("close", end);
+
+  if (behind.ok && behind.body) {
+    (async () => {
+      const reader = behind.body.getReader();
+      const decoder = new TextDecoder();
+      let said = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        said += decoder.decode(value, { stream: true });
+        const read = events(said);
+        said = read.rest;
+        for (const data of read.events) {
+          if (data === null) continue;
+          try {
+            fromBehind = JSON.parse(data);
+            say();
+          } catch {
+            // 「[Opus 5.5] What the laye behind C said is not what waits: kept as it was.」
+          }
+        }
+      }
+      // 「[Opus 5.5] The laye behind C ended its watch, as it does after its hour: this one」
+      // 「[Opus 5.5] ends too, and mycelia opens both again.」
+      end();
+    })().catch(end);
+  }
+
+  return new Response(readable, {
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+  });
+}
+
+export const Peer = durableObject(reporting, HeldPeer);
+
+export default worker(reporting, {
   async fetch(request, env) {
     const url = new URL(request.url);
     // "ok, so i want C to be the one"
     // 「[Fable 5.2] At laye's own name C stands in front: what it does not answer itself」
     // 「[Fable 5.2] goes on, as it came, to the laye that name's record points at.」
-    if (handedOn(url, env.LAYE)) return fetch(request);
     const peer = env.PEER.get(env.PEER.idFromName("c"));
+    if (handedOn(url, env.LAYE)) {
+      if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
+      // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
+      if (rowAsJson(url, request.method)) {
+        const asIt = request.clone();
+        const atC = await peer.fetch(request);
+        const behind = await fetch(asIt);
+        if (!atC.ok || atC.headers.has(HANDS_ON)) return behind;
+        const fromBehind = behind.ok ? await behind.json().catch(() => null) : null;
+        return Response.json(onTheRow(fromBehind, await atC.json()));
+      }
+      // "so comms stay online, even when working on a QNTX heavily"
+      // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
+      // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」
+      if (askedOfC(url, request.method)) {
+        const asIt = request.clone();
+        const answered = await peer.fetch(request);
+        // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
+        if (request.method === "GET" && url.pathname === "/laye/collected") {
+          const behind = await fetch(asIt);
+          // 「[Opus 5.5] C not answering is no reason to show the person less than they saw before.」
+          if (!answered.ok) return behind;
+          if (!behind.ok) return answered;
+          return Response.json(merged(await answered.json(), await behind.json()));
+        }
+        if (!answered.headers.has(HANDS_ON)) return answered;
+        return fetch(asIt);
+      }
+      return fetch(request);
+    }
     if (url.pathname === "/health") {
       const said = await (await peer.fetch("https://c/peer")).json();
       return Response.json({ c: "up", peer: said });

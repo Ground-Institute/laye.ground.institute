@@ -2,21 +2,86 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handedOn } from "./front.js";
+import { askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
 
 test("at laye's name, everything is handed on as it came, who administers it too", () => {
-  for (const path of ["/", "/laye/administrator/teranos", "/laye/me", "/laye/passkey/signin/begin", "/auth/token", "/laye/invitations", "/health", "/peer"]) {
+  for (const path of ["/", "/laye/administrator/sbvh", "/laye/me", "/laye/passkey/signin/begin", "/auth/token", "/laye/invitations", "/health", "/peer"]) {
     assert.equal(handedOn(at(`https://laye.ground.institute${path}`), LAYE), true, path);
   }
 });
 
 test("at its own name, C is the peer it always was", () => {
-  for (const path of ["/", "/health", "/peer", "/laye/administrator/teranos", "/laye/me"]) {
+  for (const path of ["/", "/health", "/peer", "/laye/administrator/sbvh", "/laye/me"]) {
     assert.equal(handedOn(at(`https://c.sbvh.nl${path}`), LAYE), false, path);
   }
+});
+
+// "so comms stay online, even when working on a QNTX heavily"
+test("what is said to a name is asked of C first, and nothing else is", () => {
+  const laye = (path) => at(`https://laye.ground.institute${path}`);
+  assert.equal(askedOfC(laye("/a2a/Slate/message:send"), "POST"), true);
+  assert.equal(askedOfC(laye("/a2a/Ada%20Lovelace/tasks/01a1"), "GET"), true);
+  assert.equal(askedOfC(laye("/am/statusline/n-1"), "GET"), true);
+  assert.equal(askedOfC(laye("/auth/admit"), "POST"), true);
+  assert.equal(askedOfC(laye("/i/name"), "POST"), true);
+  assert.equal(askedOfC(laye("/i/name"), "GET"), false);
+  assert.equal(askedOfC(laye("/laye/kept/import"), "POST"), true);
+  assert.equal(askedOfC(laye("/laye/kept/export"), "POST"), true);
+  for (const [path, method] of [
+    ["/a2a/Slate/message:send", "GET"],
+    ["/a2a/message:send", "POST"],
+    ["/a2a/.well-known/agent-card.json", "GET"],
+    ["/a2a/Slate/tasks/", "GET"],
+    ["/am/statusline", "GET"],
+    ["/laye/me", "GET"],
+    ["/auth/token", "POST"],
+  ]) {
+    assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
+  }
+});
+
+test("what waits on a person, and their press on it, is asked of C first", () => {
+  const laye = (path) => at(`https://laye.ground.institute${path}`);
+  assert.equal(askedOfC(laye("/laye/collected"), "GET"), true);
+  for (const path of ["/laye/collected/act", "/laye/collected/release", "/api/laye/collected/hold", "/laye/collected/edit"]) {
+    assert.equal(askedOfC(laye(path), "POST"), true, path);
+  }
+  for (const [path, method] of [["/laye/collected/watch", "GET"], ["/laye/collected/said", "POST"], ["/laye/collected/burn", "POST"]]) {
+    assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
+  }
+});
+
+test("what waits is shown whole: C's and the laye behind C's", () => {
+  assert.deepEqual(merged({ collected: [{ did: "a" }] }, { collected: [{ did: "b" }] }), { collected: [{ did: "a" }, { did: "b" }] });
+  assert.deepEqual(merged({ collected: [] }, { error: "down" }), { collected: [] });
+});
+
+// 「[Opus 5.5] An event stream is read as mycelia reads it: each whole event's data, null」
+// 「[Opus 5.5] for one that carries none, and what is not whole yet kept for the next piece.」
+test("what the laye behind C says on its watch is read event by event", () => {
+  const first = events('data: {"collected":[]}\n\n: still here\n\ndata: {"coll');
+  assert.deepEqual(first.events, ['{"collected":[]}', null]);
+  assert.equal(first.rest, 'data: {"coll');
+  const second = events(first.rest + 'ected":[{"did":"a"}]}\n\n');
+  assert.deepEqual(second.events, ['{"collected":[{"did":"a"}]}']);
+  assert.equal(second.rest, "");
+});
+
+// 「[Opus 5.5] News reaches a session off the row: the laye behind C's row, C's items after.」
+test("what C left on the row stands after the row's own", () => {
+  const behind = { items: [{ name: "QNTX" }], deploys: [{ plugin: "p" }] };
+  assert.deepEqual(onTheRow(behind, { items: [{ id: "n-1" }] }), {
+    items: [{ name: "QNTX" }, { id: "n-1" }],
+    deploys: [{ plugin: "p" }],
+  });
+  assert.deepEqual(onTheRow(null, { items: [{ id: "n-1" }] }), { items: [{ id: "n-1" }], deploys: [] });
+  const at = (href) => new URL(href);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline?format=json"), "GET"), true);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline?format=tmux"), "GET"), false);
+  assert.equal(rowAsJson(at("https://laye.ground.institute/am/statusline/n-1"), "GET"), false);
 });
 
 test("a C that is told no name for laye hands nothing on", () => {

@@ -17,6 +17,13 @@ use worker::{
     console_log, durable_object,
 };
 
+mod kept;
+mod said;
+
+/// 「[Opus 5.5] The header C answers with when a request at laye's name is not C's to」
+/// 「[Opus 5.5] answer: src/sentry.js hands it on, as it came, to the laye behind C.」
+const HANDS_ON: &str = "x-c-hands-on";
+
 const IDENTIFY: &str = "/laye/1.0.0";
 
 // 「[Opus 5.5] The Worker in front of Peer is src/sentry.js, so Sentry wraps a
@@ -24,12 +31,15 @@ const IDENTIFY: &str = "/laye/1.0.0";
 
 #[durable_object]
 pub struct Peer {
+    state: State,
     env: Env,
     held: RefCell<Option<Held>>,
 }
 
 struct Held {
     peer: String,
+    /// 「[Opus 5.5] C's did:key: what C collects is kept under it.」
+    did: String,
     dial: String,
     accepting: Accepting,
     recent: Recent,
@@ -58,6 +68,11 @@ impl Peer {
             .map_err(|e| worker::Error::RustError(format!("C_KEY is not base64: {e}")))?;
         let keypair = laye_me::load(&key)
             .map_err(|e| worker::Error::RustError(format!("C_KEY is not a laye key: {e}")))?;
+        let did = keypair
+            .public()
+            .try_into_ed25519()
+            .map(|public| laye_me::didkey::encode(&public.to_bytes()))
+            .map_err(|e| worker::Error::RustError(format!("C_KEY is not an ed25519 key: {e}")))?;
         let listen = self.env.var("LISTEN")?.to_string();
         let topics = self
             .env
@@ -82,11 +97,185 @@ impl Peer {
         *self.held.borrow_mut() = Some(Held {
             dial: format!("{listen}/p2p/{peer}"),
             peer,
+            did,
             accepting,
             recent,
         });
         Ok(())
     }
+}
+
+impl Peer {
+    // "so comms stay online, even when working on a QNTX heavily"
+    /// 「[Opus 5.5] What a session says at laye's name, answered by C from what it keeps,」
+    /// 「[Opus 5.5] or handed on to the laye behind C.」
+    async fn said(&self, req: &mut Request, asked: said::Asked<'_>) -> Result<Response> {
+        let did = match self.held.borrow().as_ref() {
+            Some(held) => held.did.clone(),
+            None => return Response::error("the peer is not held", 500),
+        };
+        let kept = kept::Kept(kept::InStorage(self.state.storage()));
+        let mut origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
+        // 「[Opus 5.5] A key's request a laye in front of a node asked C first of, signed for it.」
+        if let Ok(too) = self.env.var("SIGNED_AT_TOO") {
+            origins.extend(
+                too.to_string()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|o| !o.is_empty())
+                    .map(|o| format!("https://{o}")),
+            );
+        }
+        let now = (js_sys::Date::now() / 1000.0) as u64;
+        let authorization = req.headers().get("Authorization")?;
+        // "ok, i agree with the plan"
+        // 「[Opus 5.5] A person's own: their session, as the laye that signed them in issued」
+        // 「[Opus 5.5] it (SESSIONS_FROM), and what C keeps of what waits on them.」
+        if said::of_a_person(&asked) {
+            let Some(bearer) = authorization
+                .as_deref()
+                .and_then(|a| a.strip_prefix("Bearer "))
+            else {
+                return handed_on();
+            };
+            let from = self.env.var("SESSIONS_FROM")?.to_string();
+            let who = match said::who_bears(bearer.trim(), &from, now) {
+                Ok(who) => who,
+                Err(why) => return Response::error(why, 401),
+            };
+            let held = laye_said::collected::Collections {
+                kept: &kept,
+                laye: &did,
+            };
+            if matches!(asked, said::Asked::Watch) {
+                return self.watching(&held, &who.person, &who.level).await;
+            }
+            let body = req.bytes().await?;
+            let changes = matches!(asked, said::Asked::Act { .. });
+            let answer = said::person_answer(&held, asked, &who, &body, now).await;
+            if changes && matches!(answer, said::Answer::Said(200, _)) {
+                self.tell_watchers(&held).await;
+            }
+            return answered(answer);
+        }
+        let subject =
+            match said::signer(&kept, authorization.as_deref(), &origins, now).await {
+                Ok(Some(subject)) => subject,
+                // 「[Opus 5.5] No session signed it: the laye behind C reads it.」
+                Ok(None) => return handed_on(),
+                Err(why) => return Response::error(why, 401),
+            };
+        let body = req.bytes().await?;
+        let held = laye_said::collected::Collections {
+            kept: &kept,
+            laye: &did,
+        };
+        // "ok, i agree with the plan"
+        // 「[Opus 5.5] The keys whose signature admits a session's key: ~/.qntx/key on each machine.」
+        let admitters = self
+            .env
+            .var("ADMITTERS")?
+            .to_string()
+            .split(',')
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .collect();
+        let names = laye_said::names::Names {
+            kept: &kept,
+            admitters,
+        };
+        let changes = matches!(
+            asked,
+            said::Asked::Send { .. } | said::Asked::Received { .. } | said::Asked::Import
+        );
+        let answer = said::answer(&held, &names, asked, &subject, &body, now).await;
+        if changes && matches!(answer, said::Answer::Said(200, _)) {
+            self.tell_watchers(&held).await;
+        }
+        // 「[Fable 5.2] What C hands on is answered behind C, which is presented the same」
+        // 「[Fable 5.2] signature: C lets go of the one it took.」
+        if matches!(answer, said::Answer::HandOn)
+            && let Err(why) = said::let_go(&kept, authorization.as_deref(), &origins, now).await
+        {
+            return Response::error(why, 503);
+        }
+        answered(answer)
+    }
+
+    // "so comms stay online, even when working on a QNTX heavily"
+    /// 「[Opus 5.5] A person watching what waits on them: a WebSocket C keeps while C」
+    /// 「[Opus 5.5] sleeps, tagged with who they are, handed what waits on them now.」
+    async fn watching(&self, held: &Held_<'_>, person: &str, level: &str) -> Result<Response> {
+        let pair = WebSocketPair::new()?;
+        self.state
+            .accept_websocket_with_tags(&pair.server, &[WATCH, person]);
+        pair.server.serialize_attachment(Watcher {
+            person: person.to_string(),
+            level: level.to_string(),
+        })?;
+        if let Ok(seen) = held.shown_to(person, level).await {
+            pair.server
+                .send_with_str(serde_json::json!({ "collected": seen }).to_string())?;
+        }
+        Response::from_websocket(pair.client)
+    }
+
+    /// 「[Opus 5.5] Each person watching is handed what waits on them, whole, as it is now.」
+    async fn tell_watchers(&self, held: &Held_<'_>) {
+        for ws in self.state.get_websockets_with_tag(WATCH) {
+            let Ok(Some(who)) = ws.deserialize_attachment::<Watcher>() else {
+                continue;
+            };
+            match held.shown_to(&who.person, &who.level).await {
+                Ok(seen) => {
+                    let said = serde_json::json!({ "collected": seen }).to_string();
+                    if let Err(e) = ws.send_with_str(said) {
+                        console_error!("what waits on {} was not handed to its watch: {e}", who.person);
+                    }
+                }
+                Err(why) => console_error!("what waits on {} was not read: {why}", who.person),
+            }
+        }
+    }
+}
+
+/// 「[Opus 5.5] What C keeps of what is said, as Peer::said holds it.」
+type Held_<'a> = laye_said::collected::Collections<'a, kept::Kept<kept::InStorage>>;
+
+/// 「[Opus 5.5] The tag every watch of what waits carries, beside the person it is for.」
+const WATCH: &str = "watch";
+
+/// 「[Opus 5.5] Who a watch is for, kept with it while C sleeps.」
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Watcher {
+    person: String,
+    level: String,
+}
+
+/// 「[Opus 5.5] C's answer as a response; one that is not C's goes on.」
+fn answered(answer: said::Answer) -> Result<Response> {
+    match answer {
+        said::Answer::Said(status, words) => {
+            let mut resp = if status == 200 {
+                Response::ok(words)?
+            } else {
+                Response::error(words, status)?
+            };
+            if status == 200 {
+                resp.headers_mut().set("Content-Type", "application/json")?;
+            }
+            Ok(resp)
+        }
+        said::Answer::HandOn => handed_on(),
+    }
+}
+
+/// 「[Opus 5.5] C does not answer this: src/sentry.js hands it on as it came.」
+fn handed_on() -> Result<Response> {
+    let mut resp = Response::error("not C's to answer", 404)?;
+    resp.headers_mut().set(HANDS_ON, "1")?;
+    Ok(resp)
 }
 
 /// Every laye event, one JSON line each in C's log, as laye-peer prints them.
@@ -111,15 +300,21 @@ async fn said(net: Net, recent: Recent) {
 }
 
 impl DurableObject for Peer {
-    fn new(_state: State, env: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         Self {
+            state,
             env,
             held: RefCell::new(None),
         }
     }
 
-    async fn fetch(&self, req: Request) -> Result<Response> {
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
         self.started()?;
+        let method = req.method().to_string();
+        let path = req.path();
+        if let Some(asked) = said::asked(&method, &path) {
+            return self.said(&mut req, asked).await;
+        }
         if req.path() == "/peer" {
             let held = self.held.borrow();
             let Some(held) = held.as_ref() else {

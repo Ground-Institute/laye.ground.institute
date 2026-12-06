@@ -12,3 +12,84 @@
 export function handedOn(url, laye) {
   return !!laye && url.hostname === laye;
 }
+
+// "ok, but i wanted laye to own A2A, in a proper way."
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Opus 5.5] What a session says to a name at laye's name is asked of C first: A2A's」
+// 「[Opus 5.5] send and Task to a name, and the receiver's ask for what was said to it」
+// 「[Opus 5.5] (src/said.rs). What C answers with HANDS_ON goes on as it came.」
+export const HANDS_ON = "x-c-hands-on";
+
+// 「[Opus 5.5] What a person does with what waits for an agent.」
+const ACTS = ["release", "hold", "later", "cancel", "edit"];
+
+// 「[Opus 5.5] While what waits on a person is kept both at C and at the laye behind it,」
+// 「[Opus 5.5] the person is shown both: C's and that laye's, each answered whole.」
+export function merged(atC, behind) {
+  const of = (answer) => (answer && Array.isArray(answer.collected) ? answer.collected : []);
+  return { collected: [...of(atC), ...of(behind)] };
+}
+
+// 「[Opus 5.5] The row as the laye behind C draws it, with what C left on it: its items」
+// 「[Opus 5.5] after the row's own. C's alone when the laye behind C did not answer.」
+export function onTheRow(behind, atC) {
+  const row = behind && Array.isArray(behind.items) ? behind : { items: [], deploys: [] };
+  const mine = atC && Array.isArray(atC.items) ? atC.items : [];
+  return { ...row, items: [...row.items, ...mine] };
+}
+
+// 「[Opus 5.5] Whether the row is asked as JSON, the only way news is read off it.」
+export function rowAsJson(url, method) {
+  return method === "GET" && url.pathname === "/am/statusline" && url.searchParams.get("format") === "json";
+}
+
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Opus 5.5] Where a person watches what waits on them, as mycelia holds it.」
+export const WATCH = "/laye/collected/watch";
+
+// 「[Opus 5.5] The events whole in what an event stream said so far, and what is left of」
+// 「[Opus 5.5] it: each event's data, or null for one that carries none (laye saying it is」
+// 「[Opus 5.5] still there), as mycelia reads them (pushed.d nextEvent).」
+export function events(said) {
+  const out = [];
+  let rest = said;
+  for (;;) {
+    const end = rest.indexOf("\n\n");
+    if (end < 0) break;
+    const event = rest.slice(0, end);
+    rest = rest.slice(end + 2);
+    const data = event.startsWith("data: ") ? event.slice("data: ".length) : null;
+    out.push(data);
+  }
+  return { events: out, rest };
+}
+
+export function askedOfC(url, method) {
+  const path = url.pathname;
+  // "ok, i agree with the plan"
+  // 「[Opus 5.5] A session admitted, and the name it takes, are C's to keep too.」
+  if (method === "POST" && (path === "/auth/admit" || path === "/i/name" || path === "/laye/kept/import" || path === "/laye/kept/export")) {
+    return true;
+  }
+  // 「[Opus 5.5] What waits on a person, and their press on it: C's for what C keeps.」
+  if (method === "GET" && path === "/laye/collected") return true;
+  if (method === "POST") {
+    const at = path.startsWith("/api/") ? path.slice("/api".length) : path;
+    if (at.startsWith("/laye/collected/")) {
+      const act = at.slice("/laye/collected/".length);
+      if (act === "act" || ACTS.includes(act)) return true;
+    }
+  }
+  if (path.startsWith("/a2a/")) {
+    const [name, ...rest] = path.slice("/a2a/".length).split("/");
+    if (!name || name.includes(".")) return false;
+    const tail = rest.join("/");
+    if (method === "POST" && tail === "message:send") return true;
+    return method === "GET" && rest[0] === "tasks" && rest.length === 2 && !!rest[1];
+  }
+  if (method === "GET" && path.startsWith("/am/statusline/")) {
+    const id = path.slice("/am/statusline/".length);
+    return !!id && !id.includes("/");
+  }
+  return false;
+}

@@ -1,0 +1,958 @@
+// "ok, but i wanted laye to own A2A, in a proper way."
+// "so comms stay online, even when working on a QNTX heavily"
+// "ok, i accept this"
+// "fully"
+
+//! 「[Opus 5.5] What a session says to a name at laye, kept by C (laye PLAN P2P2A2A_006):」
+//! 「[Opus 5.5] A2A's send, a Task asked after, and the receiver saying it received it, as」
+//! 「[Opus 5.5] laye-front answers them, with laye-said's collections in C's Durable Object.」
+//! 「[Opus 5.5] What C does not hold, a name it does not keep, or a request no session」
+//! 「[Opus 5.5] signed, goes on as it came to the laye behind C.」
+
+use laye_said::collected::{Collections, Whose};
+use laye_said::names::Names;
+use laye_said::sessions::Who;
+use laye_said::{Op, Store, jwt};
+use serde_json::{Value, json};
+
+/// 「[Opus 5.5] What C makes of a request at laye's name.」
+pub enum Answer {
+    /// 「[Opus 5.5] C's own answer: its status and its body.」
+    Said(u16, String),
+    /// 「[Opus 5.5] Not C's to answer: it goes on as it came.」
+    HandOn,
+}
+
+/// 「[Opus 5.5] What a request asks of C, by its method and path.」
+pub enum Asked<'a> {
+    /// 「[Opus 5.5] `POST /a2a/<Name>/message:send`」
+    Send { name: &'a str },
+    /// 「[Opus 5.5] `GET /a2a/<Name>/tasks/<id>`」
+    Task { id: &'a str },
+    /// 「[Opus 5.5] `GET /am/statusline/<id>`: the receiver taking what was said to it.」
+    Received { id: &'a str },
+    // "ok, i agree with the plan"
+    /// 「[Opus 5.5] `POST /auth/admit`: a key laye takes admits a session's key.」
+    Admit,
+    /// 「[Opus 5.5] `POST /i/name`: a session takes a name, by its own key.」
+    Name,
+    /// 「[Opus 5.5] `POST /laye/kept/import`: admissions and names kept elsewhere, brought」
+    /// 「[Opus 5.5] to C once by a key that admits, each where C keeps none yet.」
+    Import,
+    // "the problem is simple comprehension, i dont have it the way its given to me"
+    /// 「[Opus 5.5] `POST /laye/kept/export`: who C admitted and the names it holds, handed to」
+    /// 「[Opus 5.5] a key that admits, so the laye behind C knows an agent by its name too.」
+    Export,
+    /// 「[Opus 5.5] `GET /laye/collected`: what waits for the agents a person sees.」
+    Collected,
+    /// 「[Opus 5.5] `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:」
+    /// 「[Opus 5.5] a person's press on what waits for one agent.」
+    Act { named: Option<&'a str> },
+    /// 「[Opus 5.5] `GET /laye/collected/watch`, a WebSocket: what waits on a person, handed」
+    /// 「[Opus 5.5] to them whole each time it changes at C.」
+    Watch,
+    /// 「[Opus 5.5] `GET /am/statusline`, as JSON: what C has left on the row of the person」
+    /// 「[Opus 5.5] the asking key speaks for, which is where a release reaches a session.」
+    Row,
+}
+
+/// 「[Opus 5.5] What may be brought to C by Import: who is admitted, who holds which name,」
+/// 「[Opus 5.5] whose key is whose, and who a person is shown as, as laye-said keeps them.」
+// "laye decides who a person is, by one id"
+/// 「[Opus 5.5] And which of laye's Users each route reaches, so one human is one person here.」
+const IMPORTED: [&str; 6] = [
+    "/admitted/",
+    "/names/",
+    "/named/",
+    "/keys/",
+    "/people/",
+    laye_said::people::ROUTES,
+];
+
+/// 「[Opus 5.5] What C hands by Export: who it admitted and the names it holds.」
+const EXPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
+
+/// 「[Opus 5.5] What a person does with what waits for an agent.」
+const ACTS: [&str; 5] = ["release", "hold", "later", "cancel", "edit"];
+
+/// 「[Opus 5.5] Whether C answers this request itself; None goes on.」
+pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
+    if method == "POST" && path == "/auth/admit" {
+        return Some(Asked::Admit);
+    }
+    if method == "POST" && path == "/i/name" {
+        return Some(Asked::Name);
+    }
+    if method == "POST" && path == "/laye/kept/import" {
+        return Some(Asked::Import);
+    }
+    if method == "POST" && path == "/laye/kept/export" {
+        return Some(Asked::Export);
+    }
+    if method == "GET" && path == "/laye/collected" {
+        return Some(Asked::Collected);
+    }
+    if method == "GET" && path == "/laye/collected/watch" {
+        return Some(Asked::Watch);
+    }
+    if method == "GET" && path == "/am/statusline" {
+        return Some(Asked::Row);
+    }
+    if method == "POST" {
+        let act = path
+            .strip_prefix("/api")
+            .unwrap_or(path)
+            .strip_prefix("/laye/collected/");
+        if act == Some("act") {
+            return Some(Asked::Act { named: None });
+        }
+        if let Some(act) = act.filter(|act| ACTS.contains(act)) {
+            return Some(Asked::Act { named: Some(act) });
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/a2a/") {
+        let (name, rest) = rest.split_once('/')?;
+        if name.is_empty() || name.contains('.') {
+            return None;
+        }
+        if method == "POST" && rest == "message:send" {
+            return Some(Asked::Send { name });
+        }
+        if method == "GET"
+            && let Some(id) = rest.strip_prefix("tasks/")
+            && !id.is_empty()
+        {
+            return Some(Asked::Task { id });
+        }
+        return None;
+    }
+    if method == "GET"
+        && let Some(id) = path.strip_prefix("/am/statusline/")
+        && !id.is_empty()
+        && !id.contains('/')
+    {
+        return Some(Asked::Received { id });
+    }
+    None
+}
+
+/// 「[Opus 5.5] Where C keeps the jti of each signature it took, until it ends.」
+const SEEN: &str = "/seen/";
+
+/// 「[Opus 5.5] The session a request's signature is: its own key, for laye's origin,」
+/// 「[Opus 5.5] short-lived, and presented once. Else why not.」
+pub async fn signer<S: Store>(
+    kept: &S,
+    authorization: Option<&str>,
+    origins: &[String],
+    now: u64,
+) -> Result<Option<String>, String> {
+    let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
+        return Ok(None);
+    };
+    let claims = jwt::signer(token.trim(), origins, now)?;
+    let key = format!("{SEEN}{}", claims.jti);
+    let before = kept.get(&key).await?;
+    let ended = |until: &[u8]| {
+        std::str::from_utf8(until)
+            .ok()
+            .and_then(|u| u.parse::<u64>().ok())
+            .is_some_and(|u| u <= now)
+    };
+    if before.as_ref().is_some_and(|kv| !ended(&kv.value)) {
+        return Err(format!("the signature {} was already presented", claims.jti));
+    }
+    let at = before.map_or(0, |kv| kv.mod_revision);
+    let put = Op::Put(key.clone(), claims.exp.to_string().into_bytes());
+    if !kept.txn(&[(&key, at)], vec![put]).await? {
+        return Err(format!("the signature {} was already presented", claims.jti));
+    }
+    Ok(Some(claims.iss))
+}
+
+/// 「[Opus 5.5] The agent holding a name: its DID and the name as it holds it.」
+async fn named<S: Store>(kept: &S, name: &str) -> Result<Option<(String, String)>, String> {
+    let name = name.replace("%20", " ");
+    let Some(kv) = kept
+        .get(&format!("/names/{}", name.to_ascii_lowercase()))
+        .await?
+    else {
+        return Ok(None);
+    };
+    let held: Value = serde_json::from_slice(&kv.value)
+        .map_err(|e| format!("the name {name} does not read: {e}"))?;
+    Ok(held.get("did").and_then(Value::as_str).map(|did| {
+        let called = held
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(&name)
+            .to_string();
+        (did.to_string(), called)
+    }))
+}
+
+/// 「[Fable 5.2] A signature C took of a request it then hands on is one C answered nothing」
+/// 「[Fable 5.2] with: the laye behind C is presented it next and asks C of it first, and C」
+/// 「[Fable 5.2] refused its own second look. C lets go of it. Presented once still holds」
+/// 「[Fable 5.2] where the request is answered, by whoever answers it.」
+pub async fn let_go<S: Store>(
+    kept: &S,
+    authorization: Option<&str>,
+    origins: &[String],
+    now: u64,
+) -> Result<(), String> {
+    let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
+        return Ok(());
+    };
+    let claims = jwt::signer(token.trim(), origins, now)?;
+    kept.txn(&[], vec![Op::Delete(format!("{SEEN}{}", claims.jti))])
+        .await?;
+    Ok(())
+}
+
+/// 「[Opus 5.5] A context for what is said without one: a UUID, as A2A writes one.」
+fn new_context() -> String {
+    let hex = jwt::fresh_jti();
+    let part = |from: usize, to: usize| hex.get(from..to).unwrap_or_default().to_string();
+    format!(
+        "{}-{}-{}-{}-{}",
+        part(0, 8),
+        part(8, 12),
+        part(12, 16),
+        part(16, 20),
+        part(20, 32)
+    )
+}
+
+/// 「[Opus 5.5] One field of a form a request carries: `did=...&label=...`, decoded.」
+fn field(form: &str, name: &str) -> String {
+    form.split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| decoded(value))
+        .unwrap_or_default()
+}
+
+/// 「[Opus 5.5] A form's value as it was meant: `+` a space, `%XX` its byte.」
+fn decoded(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&b) = bytes.get(at) {
+        match b {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let hex = bytes
+                    .get(at + 1..at + 3)
+                    .and_then(|h| std::str::from_utf8(h).ok())
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                if let Some(byte) = hex {
+                    out.push(byte);
+                    at += 2;
+                } else {
+                    out.push(b'%');
+                }
+            }
+            other => out.push(other),
+        }
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// 「[Opus 5.5] Whether what is asked is a person's, in their session, and not a key's.」
+pub fn of_a_person(asked: &Asked<'_>) -> bool {
+    matches!(asked, Asked::Collected | Asked::Act { .. } | Asked::Watch)
+}
+
+// "laye decides who a person is, by one id"
+/// 「[Opus 5.5] Who a bearer is: the session mycelia's door collected, or the one laye's app」
+/// 「[Opus 5.5] holds. Their id, and the route they came in by.」
+pub fn who_bears(token: &str, laye: &str, now: u64) -> Result<Who, String> {
+    laye_said::sessions::door_who(token, laye, now).or_else(|door| {
+        laye_said::sessions::who(token, laye, now).map_err(|session| format!("{door}; {session}"))
+    })
+}
+
+/// 「[Opus 5.5] C's answer to what a person asked in their session, or that it goes on:」
+/// 「[Opus 5.5] what C keeps of what waits on them, and their press on what C keeps. What」
+/// 「[Opus 5.5] C keeps nothing of for that agent is the laye behind C's to act on.」
+pub async fn person_answer<S: Store>(
+    held: &Collections<'_, S>,
+    asked: Asked<'_>,
+    who: &Who,
+    body: &[u8],
+    now: u64,
+) -> Answer {
+    // 「[Opus 5.5] Whose it is goes by their id. What is said of them names the route they」
+    // 「[Opus 5.5] came in by, as laye says it.」
+    let (person, level, by) = (
+        who.person.as_str(),
+        who.level.as_str(),
+        who.route.as_str(),
+    );
+    let failed = |why: String| Answer::Said(503, why);
+    match asked {
+        Asked::Collected => match held.shown_to(person, level).await {
+            Ok(seen) => Answer::Said(200, json!({ "collected": seen }).to_string()),
+            Err(why) => failed(why),
+        },
+        Asked::Act { named } => {
+            let (did, collection, act) = match laye_said::collected::press(named, body) {
+                Ok(pressed) => pressed,
+                Err((status, why)) => return Answer::Said(status, json!({ "error": why }).to_string()),
+            };
+            let kept = match held
+                .kept
+                .under(&format!("{}{}/{did}", laye_said::collected::COLLECTED, held.laye))
+                .await
+            {
+                Ok(kept) => kept,
+                Err(why) => return failed(why),
+            };
+            if kept.is_empty() {
+                return Answer::HandOn;
+            }
+            // "why cant i deny it"
+            // 「[Opus 5.5] A collection C does not hold is the laye behind C's, even where C holds」
+            // 「[Opus 5.5] others for the same key: q's laye puts a key to admit before its ROOT.」
+            if let Some(id) = collection.as_deref()
+                && !kept.iter().any(|(key, _)| key.rsplit('/').next() == Some(id))
+            {
+                return Answer::HandOn;
+            }
+            if !held.theirs(&did, person, level).await {
+                return Answer::Said(
+                    403,
+                    json!({ "error": format!("what waits for {did} is not {by}'s to act on") })
+                        .to_string(),
+                );
+            }
+            match held.act(&did, collection.as_deref(), &act, by, now).await {
+                Ok(mut after) if after.len() == 1 => {
+                    Answer::Said(200, json!(after.remove(0)).to_string())
+                }
+                Ok(after) => Answer::Said(200, json!({ "collected": after }).to_string()),
+                Err(failure) => Answer::Said(
+                    409,
+                    serde_json::to_value(&failure)
+                        .unwrap_or_else(|e| json!({ "error": format!("{failure:?} ({e})") }))
+                        .to_string(),
+                ),
+            }
+        }
+        _ => Answer::HandOn,
+    }
+}
+
+/// 「[Opus 5.5] C's answer to what a session asked, or that it goes on.」
+pub async fn answer<S: Store, N: Store>(
+    held: &Collections<'_, S>,
+    names: &Names<N>,
+    asked: Asked<'_>,
+    subject: &str,
+    body: &[u8],
+    now: u64,
+) -> Answer {
+    let failed = |why: String| Answer::Said(503, why);
+    match asked {
+        Asked::Admit => {
+            let form = String::from_utf8_lossy(body);
+            let (status, words) = names
+                .admit(subject, field(&form, "did").trim(), &field(&form, "label"), now)
+                .await;
+            Answer::Said(status, words)
+        }
+        Asked::Name => {
+            #[derive(serde::Deserialize)]
+            struct Asked {
+                name: String,
+                #[serde(default)]
+                given: Option<String>,
+            }
+            let Ok(asked) = serde_json::from_slice::<Asked>(body) else {
+                return Answer::Said(400, "a name is asked as {\"name\": ...}".into());
+            };
+            let (status, words) = names
+                .name(subject, &asked.name, asked.given.as_deref(), now)
+                .await;
+            Answer::Said(status, words)
+        }
+        Asked::Import => {
+            // "ok, i agree with the plan"
+            // 「[Opus 5.5] Names held elsewhere come to C once, so no name changes hands: each」
+            // 「[Opus 5.5] key is written only where C keeps nothing yet, and only a key that admits」
+            // 「[Opus 5.5] brings them.」
+            if !names.admitters.iter().any(|a| a == subject) {
+                return Answer::Said(
+                    403,
+                    format!("{subject} is not a key laye takes to admit, and only such a key brings names to C"),
+                );
+            }
+            let Ok(brought) = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(body)
+            else {
+                return Answer::Said(400, "what is brought is {\"/names/<name>\": \"<value>\", ...}".into());
+            };
+            let (mut kept, mut already) = (0, 0);
+            for (key, value) in &brought {
+                if !IMPORTED.iter().any(|prefix| key.starts_with(prefix) && key.len() > prefix.len()) {
+                    return Answer::Said(400, format!("{key} is not one of {IMPORTED:?}"));
+                }
+                let put = Op::Put(key.clone(), value.clone().into_bytes());
+                match held.kept.txn(&[(key, 0)], vec![put]).await {
+                    Ok(true) => kept += 1,
+                    Ok(false) => already += 1,
+                    Err(why) => return failed(why),
+                }
+            }
+            Answer::Said(200, json!({ "kept": kept, "already": already }).to_string())
+        }
+        Asked::Export => {
+            if !names.admitters.iter().any(|a| a == subject) {
+                return Answer::Said(
+                    403,
+                    format!("{subject} is not a key laye takes to admit, and only such a key is handed what C admitted"),
+                );
+            }
+            let mut handed = std::collections::BTreeMap::new();
+            for prefix in EXPORTED {
+                match held.kept.under(prefix).await {
+                    Ok(kvs) => {
+                        for (key, kv) in kvs {
+                            handed.insert(key, String::from_utf8_lossy(&kv.value).into_owned());
+                        }
+                    }
+                    Err(why) => return failed(why),
+                }
+            }
+            Answer::Said(200, json!(handed).to_string())
+        }
+        Asked::Send { name } => {
+            let (did, called) = match named(held.kept, name).await {
+                Ok(Some(named)) => named,
+                Ok(None) => return Answer::HandOn,
+                Err(why) => return failed(why),
+            };
+            // 「[Fable 5.2] A name C keeps for a key it never admitted is no session C named:」
+            // 「[Fable 5.2] it is a node's own agent, whose name is the node's to give. What is」
+            // 「[Fable 5.2] said to it goes on, to the node that hands it back with whose it is.」
+            match held.kept.get(&format!("/admitted/{did}")).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return Answer::HandOn,
+                Err(why) => return failed(why),
+            }
+            let Ok(send) = serde_json::from_slice::<Value>(body) else {
+                return Answer::HandOn;
+            };
+            let message = send.get("message");
+            let parts = message
+                .and_then(|m| m.get("parts"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            // 「[Opus 5.5] Words alone are C's to keep; a part that is no text, an A2UI」
+            // 「[Opus 5.5] surface among them, goes on to the laye that reads it.」
+            let Some(says) = parts
+                .iter()
+                .map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Option<Vec<&str>>>()
+            else {
+                return Answer::HandOn;
+            };
+            if says.is_empty() {
+                return Answer::Said(
+                    400,
+                    "what is said to a name crosses the row as text, and this said none".into(),
+                );
+            }
+            let from = match held.called(subject).await {
+                Ok(called) => called,
+                Err(why) => return failed(why),
+            };
+            let context = message
+                .and_then(|m| m.get("contextId"))
+                .and_then(Value::as_str)
+                .map_or_else(new_context, str::to_string);
+            match held
+                .collect(
+                    &did,
+                    &called,
+                    subject,
+                    &from,
+                    &says.join("\n"),
+                    &[],
+                    &context,
+                    &Whose::default(),
+                    now,
+                )
+                .await
+            {
+                Ok(task) => Answer::Said(200, json!({ "task": task.a2a() }).to_string()),
+                Err(why) => failed(why),
+            }
+        }
+        Asked::Task { id } => match held.task(id).await {
+            Ok(Some(task)) => Answer::Said(200, task.a2a().to_string()),
+            Ok(None) => Answer::HandOn,
+            Err(why) => failed(why),
+        },
+        Asked::Received { id } => {
+            let person = held.person_of_key(subject).await.ok().flatten();
+            match held.detail(id, subject, person.as_deref()).await {
+                Ok(Some(detail)) => Answer::Said(200, detail.to_string()),
+                Ok(None) => Answer::HandOn,
+                Err(why) => failed(why),
+            }
+        }
+        Asked::Row => {
+            let person = match held.person_of_key(subject).await {
+                Ok(Some(person)) => person,
+                Ok(None) => return Answer::HandOn,
+                Err(why) => return failed(why),
+            };
+            match held.row(&person, now).await {
+                Ok(items) => Answer::Said(200, json!({ "items": items }).to_string()),
+                Err(why) => failed(why),
+            }
+        }
+        // 「[Opus 5.5] A person's own is answered in their session (person_answer), never by a key.」
+        Asked::Collected | Asked::Act { .. } | Asked::Watch => Answer::HandOn,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Answer, Asked, Who, answer, asked, let_go, person_answer, signer, who_bears};
+    use crate::kept::Kept;
+    use crate::kept::tests::Held;
+    use laye_said::Store;
+    use laye_said::collected::Collections;
+    use laye_said::jwt;
+    use laye_said::names::Names;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    const LAYE: &str = "https://laye.ground.institute";
+    const NOW: u64 = 1_796_000_000;
+
+    fn did_of(key: &laye_me::Keypair) -> String {
+        let public = key.public().try_into_ed25519().unwrap().to_bytes();
+        laye_me::didkey::encode(&public)
+    }
+
+    fn signed(key: &laye_me::Keypair) -> String {
+        let did = did_of(key);
+        let token = jwt::sign(
+            key,
+            &jwt::Claims {
+                iss: did.clone(),
+                sub: did,
+                aud: vec![LAYE.into()],
+                exp: NOW + 60,
+                jti: jwt::fresh_jti(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        format!("Signed {token}")
+    }
+
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] One session says something to a name C holds: C takes the session's own」
+    // 「[Opus 5.5] signature once, keeps what it said as a Task waiting on a person, and is」
+    // 「[Opus 5.5] asked after it; a name C does not hold goes on to the laye behind it.」
+    #[wasm_bindgen_test]
+    async fn what_is_said_to_a_name_c_holds_is_kept_by_c() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+
+        // "ok, i agree with the plan"
+        // 「[Opus 5.5] The key the person said yes to admits Slate's session; it names itself.」
+        let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await
+        else {
+            panic!("the admitter's key did not admit the session");
+        };
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Admit, &did_of(&alder), form.as_bytes(), NOW).await
+        else {
+            panic!("a key laye does not take admitted a session");
+        };
+        let Answer::Said(200, named) =
+            answer(&held, &names, Asked::Name, &did_of(&slate), br#"{"name":"Slate"}"#, NOW).await
+        else {
+            panic!("the admitted session did not take its name");
+        };
+        assert!(named.contains(&did_of(&slate)), "{named}");
+        let Answer::Said(401, _) =
+            answer(&held, &names, Asked::Name, &did_of(&alder), br#"{"name":"Slate"}"#, NOW).await
+        else {
+            panic!("a session nobody admitted took a name");
+        };
+
+        let authorization = signed(&alder);
+        let origins = vec![LAYE.to_string()];
+        let subject = signer(&kept, Some(&authorization), &origins, NOW)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(subject, did_of(&alder));
+        assert!(
+            signer(&kept, Some(&authorization), &origins, NOW).await.is_err(),
+            "a signature is taken once"
+        );
+        assert!(signer(&kept, None, &origins, NOW).await.unwrap().is_none());
+
+        let body = br#"{"message":{"messageId":"m-1","role":"ROLE_USER","parts":[{"text":"the build on k is red"}]}}"#;
+        let Answer::Said(200, words) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &subject, body, NOW).await
+        else {
+            panic!("C did not keep what was said to a name it holds");
+        };
+        let said: serde_json::Value = serde_json::from_str(&words).unwrap();
+        let task = &said["task"];
+        assert_eq!(task["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+        let id = task["id"].as_str().unwrap();
+
+        let Answer::Said(200, asked_after) =
+            answer(&held, &names, Asked::Task { id }, &subject, b"", NOW).await
+        else {
+            panic!("C did not answer for the Task it kept");
+        };
+        let asked_after: serde_json::Value = serde_json::from_str(&asked_after).unwrap();
+        assert_eq!(asked_after["id"], id);
+
+        assert!(matches!(
+            answer(&held, &names, Asked::Send { name: "Birch" }, &subject, body, NOW).await,
+            Answer::HandOn
+        ));
+    }
+
+    // 「[Fable 5.2] What C hands on, the laye behind C asks C of again, signed as it came.」
+    // 「[Fable 5.2] C let go of the signature it took, so its second look hands on too, and」
+    // 「[Fable 5.2] the say is answered behind C. Kept, C answered that second look 401:」
+    // 「[Fable 5.2] "the signature … was already presented".」
+    #[wasm_bindgen_test]
+    async fn a_signature_c_hands_on_is_presented_again_behind_c() {
+        let kept = Kept(Held::default());
+        let alder = laye_me::fresh();
+        let authorization = signed(&alder);
+        let origins = vec![LAYE.to_string()];
+        let taken = signer(&kept, Some(&authorization), &origins, NOW).await;
+        assert_eq!(taken.unwrap().unwrap(), did_of(&alder));
+        assert!(
+            signer(&kept, Some(&authorization), &origins, NOW).await.is_err(),
+            "a signature is taken once"
+        );
+        let_go(&kept, Some(&authorization), &origins, NOW).await.unwrap();
+        let again = signer(&kept, Some(&authorization), &origins, NOW).await;
+        assert_eq!(again.unwrap().unwrap(), did_of(&alder));
+        let_go(&kept, None, &origins, NOW).await.unwrap();
+    }
+
+    // "ok, i agree with the plan"
+    // 「[Opus 5.5] Names kept in etcd come to C once, brought by a key that admits: written」
+    // 「[Opus 5.5] where C keeps nothing yet and never over what it keeps, so no name」
+    // 「[Opus 5.5] changes hands, and what is said to such a name is kept by C.」
+    #[wasm_bindgen_test]
+    async fn names_kept_elsewhere_come_to_c_once() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let hearth = laye_me::fresh();
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        // 「[Fable 5.2] Slate is a session: its admission comes with its name. Hearth is a」
+        // 「[Fable 5.2] node's own agent: its name was the node's to give, and no key admitted it.」
+        let brought = serde_json::json!({
+            format!("/admitted/{}", did_of(&slate)): serde_json::json!({ "label": "Slate", "by": did_of(&yes), "at": 1 }).to_string(),
+            "/names/slate": serde_json::json!({ "name": "Slate", "did": did_of(&slate), "at": 1 }).to_string(),
+            format!("/named/{}", did_of(&slate)): "/names/slate",
+            "/names/hearth": serde_json::json!({ "name": "Hearth", "did": did_of(&hearth), "at": 1 }).to_string(),
+            format!("/named/{}", did_of(&hearth)): "/names/hearth",
+        })
+        .to_string();
+
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Import, &did_of(&alder), brought.as_bytes(), NOW).await
+        else {
+            panic!("a key that does not admit brought names");
+        };
+        let Answer::Said(200, first) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("the admitter's key did not bring the names");
+        };
+        assert_eq!(first, r#"{"already":0,"kept":5}"#);
+        let Answer::Said(200, again) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("bringing the same names again was refused");
+        };
+        assert_eq!(again, r#"{"already":5,"kept":0}"#, "nothing kept is written over");
+        let Answer::Said(400, _) = answer(
+            &held,
+            &names,
+            Asked::Import,
+            &did_of(&yes),
+            br#"{"/collected/x":"y"}"#,
+            NOW,
+        )
+        .await
+        else {
+            panic!("something other than names was brought");
+        };
+
+        let body = br#"{"message":{"parts":[{"text":"hello Slate"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("what was said to a name brought to C was not kept by C");
+        };
+        // 「[Fable 5.2] What is said to a name whose key C never admitted goes on: to the node」
+        // 「[Fable 5.2] whose agent it is, which hands it back with whose it is. Kept by C, it」
+        // 「[Fable 5.2] waited on a person C could not name, and its release was refused.」
+        assert!(matches!(
+            answer(&held, &names, Asked::Send { name: "Hearth" }, &did_of(&alder), body, NOW).await,
+            Answer::HandOn
+        ));
+
+        // "the problem is simple comprehension, i dont have it the way its given to me"
+        // 「[Opus 5.5] What C holds of names is handed to a key that admits, and to no other.」
+        let Answer::Said(403, _) =
+            answer(&held, &names, Asked::Export, &did_of(&alder), b"", NOW).await
+        else {
+            panic!("a key that does not admit was handed what C admitted");
+        };
+        let Answer::Said(200, handed) =
+            answer(&held, &names, Asked::Export, &did_of(&yes), b"", NOW).await
+        else {
+            panic!("the admitter's key was not handed what C holds");
+        };
+        let handed: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&handed).unwrap();
+        assert_eq!(
+            handed.get(&format!("/named/{}", did_of(&slate))).map(String::as_str),
+            Some("/names/slate")
+        );
+        assert!(handed.contains_key("/names/slate"));
+    }
+
+    // "ok, i agree with the plan"
+    // 「[Opus 5.5] A person, in the session the laye that signed them in issued, sees what C」
+    // 「[Opus 5.5] keeps for an agent and releases it; a press on an agent C keeps nothing」
+    // 「[Opus 5.5] of goes on to the laye behind C.」
+    #[wasm_bindgen_test]
+    async fn a_person_releases_what_c_keeps() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate, signs_in) = (
+            laye_me::fresh(),
+            laye_me::fresh(),
+            laye_me::fresh(),
+            laye_me::fresh(),
+        );
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        // 「[Opus 5.5] The person said yes to the key that admits, as /keys/ brought from etcd says.」
+        let said_yes = serde_json::json!({
+            "person": "sbvh", "level": "ROOT", "label": "l", "at": 1, "by": "did:key:laye"
+        })
+        .to_string();
+        kept.txn(
+            &[],
+            vec![laye_said::Op::Put(format!("/keys/{}", did_of(&yes)), said_yes.into_bytes())],
+        )
+        .await
+        .unwrap();
+        let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
+        answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await;
+        answer(&held, &names, Asked::Name, &did_of(&slate), br#"{"name":"Slate"}"#, NOW).await;
+        let body = br#"{"message":{"parts":[{"text":"the build on k is red"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("C did not keep what was said to Slate");
+        };
+
+        // 「[Opus 5.5] The person's session, as the laye that signed them in issues it.」
+        let session = jwt::sign(
+            &signs_in,
+            &jwt::Claims {
+                iss: did_of(&signs_in),
+                sub: "sbvh".into(),
+                route: "github:1".into(),
+                aud: vec![laye_said::sessions::SESSION_AUD.into()],
+                exp: NOW + 600,
+                jti: jwt::fresh_jti(),
+                label: laye_said::sessions::ROOT.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let who = who_bears(&session, &did_of(&signs_in), NOW).unwrap();
+        assert_eq!((who.person.as_str(), who.route.as_str()), ("sbvh", "github:1"));
+        assert!(
+            who_bears(&session, &did_of(&yes), NOW).is_err(),
+            "a session another laye issued is taken"
+        );
+
+        let Answer::Said(200, shown) =
+            person_answer(&held, Asked::Collected, &who, b"", NOW).await
+        else {
+            panic!("the person was not shown what C keeps");
+        };
+        assert!(shown.contains(&did_of(&slate)), "{shown}");
+
+        let press = format!(r#"{{"to":"{}"}}"#, did_of(&slate));
+        let released = match person_answer(
+            &held,
+            Asked::Act { named: Some("release") },
+            &who,
+            press.as_bytes(),
+            NOW,
+        )
+        .await
+        {
+            Answer::Said(200, released) => released,
+            Answer::Said(status, why) => panic!("the person's release was refused: {status} {why}"),
+            Answer::HandOn => panic!("the person's release was handed on"),
+        };
+        assert!(released.contains(&did_of(&slate)), "{released}");
+        // 「[Opus 5.5] The news names who released it by how they came in, and not by an id.」
+        let news = kept.under(laye_said::collected::NEWS).await.unwrap();
+        let news = String::from_utf8(news[0].1.value.clone()).unwrap();
+        assert!(news.contains("github:1 to Slate"), "{news}");
+
+        // "why cant i deny it"
+        // 「[Opus 5.5] A press on a collection C does not hold goes on to the laye behind C, though」
+        // 「[Opus 5.5] C holds others for the same key.」
+        let not_c = format!(r#"{{"to":"{}","collection":"46ba13e0a158f7b8"}}"#, did_of(&slate));
+        assert!(matches!(
+            person_answer(&held, Asked::Act { named: Some("cancel") }, &who, not_c.as_bytes(), NOW)
+                .await,
+            Answer::HandOn
+        ));
+
+        let elsewhere = format!(r#"{{"to":"{}"}}"#, did_of(&alder));
+        assert!(matches!(
+            person_answer(
+                &held,
+                Asked::Act { named: Some("release") },
+                &who,
+                elsewhere.as_bytes(),
+                NOW,
+            )
+            .await,
+            Answer::HandOn
+        ));
+    }
+
+    // "laye decides who a person is, by one id"
+    // 「[Opus 5.5] What waits for a person's agent is theirs at C by any route of their User,」
+    // 「[Opus 5.5] as brought from laye, and by its id. It is nobody else's.」
+    #[wasm_bindgen_test]
+    async fn what_c_keeps_is_a_persons_by_any_route_of_their_user() {
+        let kept = Kept(Held::default());
+        let (yes, alder, slate) = (laye_me::fresh(), laye_me::fresh(), laye_me::fresh());
+        let held = Collections {
+            kept: &kept,
+            laye: "did:key:c",
+        };
+        let names = Names {
+            kept: &kept,
+            admitters: vec![did_of(&yes)],
+        };
+        let said_yes = serde_json::json!({
+            "person": "google:1", "level": "USER", "label": "l", "at": 1, "by": "did:key:laye"
+        })
+        .to_string();
+        let brought = serde_json::json!({
+            format!("/keys/{}", did_of(&yes)): said_yes,
+            "/routes/google:1": "one",
+            "/routes/github:1": "one",
+            "/routes/github:2": "another",
+        })
+        .to_string();
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Import, &did_of(&yes), brought.as_bytes(), NOW).await
+        else {
+            panic!("whose each route is was not brought to C");
+        };
+        let form = format!("did={}&label=Slate", did_of(&slate).replace(':', "%3A"));
+        answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW).await;
+        answer(&held, &names, Asked::Name, &did_of(&slate), br#"{"name":"Slate"}"#, NOW).await;
+        let body = br#"{"message":{"parts":[{"text":"the build on k is red"}]}}"#;
+        let Answer::Said(200, _) =
+            answer(&held, &names, Asked::Send { name: "Slate" }, &did_of(&alder), body, NOW).await
+        else {
+            panic!("C did not keep what was said to Slate");
+        };
+        for (person, theirs) in [
+            ("google:1", true),
+            ("github:1", true),
+            ("one", true),
+            ("github:2", false),
+            ("another", false),
+            ("github:3", false),
+        ] {
+            let who = Who {
+                person: person.into(),
+                route: person.into(),
+                level: "USER".into(),
+                until: NOW + 600,
+            };
+            let Answer::Said(200, shown) =
+                person_answer(&held, Asked::Collected, &who, b"", NOW).await
+            else {
+                panic!("{person} was not answered");
+            };
+            assert_eq!(shown.contains(&did_of(&slate)), theirs, "{person}: {shown}");
+        }
+    }
+
+    // 「[Opus 5.5] What C takes itself is A2A's send and Task to a name, and the receiver's」
+    // 「[Opus 5.5] ask for what was said; anything else at laye's name goes on.」
+    #[wasm_bindgen_test]
+    fn c_takes_what_is_said_and_nothing_else() {
+        assert!(matches!(
+            asked("POST", "/a2a/Slate/message:send"),
+            Some(Asked::Send { name: "Slate" })
+        ));
+        assert!(matches!(
+            asked("GET", "/a2a/Ada%20Lovelace/tasks/01a1"),
+            Some(Asked::Task { id: "01a1" })
+        ));
+        assert!(matches!(
+            asked("GET", "/am/statusline/n-1"),
+            Some(Asked::Received { id: "n-1" })
+        ));
+        assert!(matches!(asked("POST", "/auth/admit"), Some(Asked::Admit)));
+        assert!(matches!(asked("POST", "/i/name"), Some(Asked::Name)));
+        assert!(asked("GET", "/i/name").is_none());
+        assert!(asked("GET", "/a2a/Slate/message:send").is_none());
+        assert!(asked("POST", "/a2a/message:send").is_none());
+        assert!(asked("GET", "/a2a/.well-known/agent-card.json").is_none());
+        assert!(matches!(asked("GET", "/am/statusline"), Some(Asked::Row)));
+        assert!(asked("POST", "/am/statusline").is_none());
+        assert!(asked("GET", "/laye/me").is_none());
+    }
+}
