@@ -13,11 +13,11 @@ license = "MIT"
 crate-type = ["cdylib"]
 
 [dependencies]
-laye-net = { git = "https://github.com/Ground-Institute/laye", rev = "a16a058156bc2d93be3fea937c727ca437df409a" }
-laye-me = { git = "https://github.com/Ground-Institute/laye", rev = "a16a058156bc2d93be3fea937c727ca437df409a" }
+laye-net = { git = "https://github.com/Ground-Institute/laye", rev = "024b9725f5158ba179f047dd1595f245f64e38a7" }
+laye-me = { git = "https://github.com/Ground-Institute/laye", rev = "024b9725f5158ba179f047dd1595f245f64e38a7" }
 # "so comms stay online, even when working on a QNTX heavily"
 # 「[Opus 5.5] What is said, kept by C as laye-front keeps it (src/kept.rs).」
-laye-said = { git = "https://github.com/Ground-Institute/laye", rev = "a16a058156bc2d93be3fea937c727ca437df409a" }
+laye-said = { git = "https://github.com/Ground-Institute/laye", rev = "024b9725f5158ba179f047dd1595f245f64e38a7" }
 worker = "=0.8.0"
 js-sys = "=0.3.98"
 serde = { version = "=1.0.228", features = ["derive"] }
