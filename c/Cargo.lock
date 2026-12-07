@@ -1407,6 +1407,7 @@ dependencies = [
  "laye-me",
  "laye-net",
  "laye-said",
+ "sacred-error",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

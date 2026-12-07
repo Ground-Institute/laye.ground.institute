@@ -8,12 +8,25 @@
 // as Proxies, which Sentry's wrappers cannot set their context on, so the Rust
 // Peer is held inside a plain class rather than wrapped itself.」
 
-import { durableObject, worker } from "sacred-error/cloudflare";
+import { from } from "sacred-error";
+import { durableObject, shown, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
-const reporting = (env) => ({ dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
+
+// 「[Opus 5.5] A DSN names who sends as its key: ix/sentry keeps C's errors under c.」
+function sentAs(dsn, key) {
+  if (!dsn) return dsn;
+  const at = new URL(dsn);
+  at.username = key;
+  return at.href;
+}
+
+// 「[Opus 5.5] C, as the layer that receives what its peer answered (src/said.rs C).」
+const C = from("c");
 
 class HeldPeer extends DurableObject {
   constructor(ctx, env) {
@@ -21,8 +34,13 @@ class HeldPeer extends DurableObject {
     this.peer = new RustPeer(ctx, env);
   }
 
-  fetch(request) {
-    return this.peer.fetch(request);
+  // "Errors are sacred. Never collapsed, dropped, swallowed or suppressed."
+  // 「[Opus 5.5] What is C's own failure is reported, whole, as the asker is answered it.」
+  async fetch(request) {
+    const answered = await this.peer.fetch(request);
+    const own = await ownFailure(answered);
+    if (own !== null) shown(C.receive("C's peer", own));
+    return answered;
   }
 
   // 「[Opus 5.5] A watch of what waits on a person is a WebSocket C keeps while it sleeps」
@@ -159,7 +177,7 @@ export default worker(reporting, {
           if (!behind.ok) return answered;
           return Response.json(merged(await answered.json(), await behind.json()));
         }
-        if (!answered.headers.has(HANDS_ON)) return answered;
+        if (cAnswered(answered)) return answered;
         return fetch(asIt);
       }
       return fetch(request);

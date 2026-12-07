@@ -93,3 +93,18 @@ export function askedOfC(url, method) {
   }
   return false;
 }
+
+// "how are we treating error's ? is any of it in line with the recent sacred-error work ?"
+// 「[Opus 5.5] What C's peer answered when it is C's own failure, from 500, as it came; else null.」
+// 「[Opus 5.5] Under 500 it was how C was asked, and the asker is answered the Error.」
+export async function ownFailure(answered) {
+  if (answered.status < 500) return null;
+  return answered.clone().text().catch((unread) => String(unread));
+}
+
+// "you would think C being down, should bring the entire A2A down, how do you plan on making us more resilient still?"
+// 「[Opus 5.5] Whether C's answer is the one the asker gets. C's own failure, from 500, is not: the laye」
+// 「[Opus 5.5] behind C is asked as if C had handed it on, and answers what it holds.」
+export function cAnswered(answered) {
+  return !answered.headers.has(HANDS_ON) && answered.status < 500;
+}

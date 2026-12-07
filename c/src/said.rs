@@ -13,14 +13,68 @@ use laye_said::collected::{Collections, Whose};
 use laye_said::names::Names;
 use laye_said::sessions::Who;
 use laye_said::{Op, Store, jwt};
+use sacred_error::{Code, Error, Origin, Severity, What};
 use serde_json::{Value, json};
 
+// "how are we treating error's ? is any of it in line with the recent sacred-error work ?"
+/// 「[Opus 5.5] C, as the layer that makes Errors: what breaks at C is said by C, as laye's own」
+/// 「[Opus 5.5] are said by laye (laye-front's made).」
+pub static C: Origin = Origin::new("c", clock);
+
+fn clock() -> String {
+    js_sys::Date::new_0().to_iso_string().into()
+}
+
+/// 「[Opus 5.5] Every Error C makes carries A2UI's code, as laye's do.」
+const A2UI: &str = sacred_error::A2UI_DOMAIN;
+
+/// 「[Opus 5.5] What C keeps refused to be read or written: C's own fault, at no caller's.」
+pub const NOT_KEPT: &str = "C could not read or write what it keeps";
+
+/// 「[Opus 5.5] An Error C makes where C is where it broke: what was not done, and what was said of」
+/// 「[Opus 5.5] it. Under 500 it is how it was asked; from 500 it is C's own.」
+#[track_caller]
+pub fn made(status: u16, title: impl Into<String>, why: impl Into<String>) -> Error {
+    let severity = if status >= 500 {
+        Severity::Error
+    } else {
+        Severity::Warn
+    };
+    let mut what = What::new(severity, "c", title, why);
+    // 「[Opus 5.5] What was asked wrongly is A2UI's validation failure; anything else is an act not done.」
+    let reason = if status == 400 {
+        "VALIDATION_FAILED"
+    } else {
+        "EXECUTION_ERROR"
+    };
+    what.code = Some(Code::new(A2UI, reason));
+    C.make(what)
+}
+
+/// 「[Opus 5.5] What laye-said answered with words: done, or C's Error of what was not.」
+fn said(status: u16, words: String, not_done: &str) -> Answer {
+    if status == 200 {
+        Answer::Said(200, words)
+    } else {
+        Answer::failed(status, made(status, not_done, words))
+    }
+}
+
 /// 「[Opus 5.5] What C makes of a request at laye's name.」
+#[derive(Debug)]
 pub enum Answer {
     /// 「[Opus 5.5] C's own answer: its status and its body.」
     Said(u16, String),
+    /// 「[Opus 5.5] What C did not do: its status and the Error, answered whole.」
+    Failed(u16, Box<Error>),
     /// 「[Opus 5.5] Not C's to answer: it goes on as it came.」
     HandOn,
+}
+
+impl Answer {
+    fn failed(status: u16, error: Error) -> Self {
+        Self::Failed(status, Box::new(error))
+    }
 }
 
 /// 「[Opus 5.5] What a request asks of C, by its method and path.」
@@ -163,13 +217,17 @@ pub async fn signer<S: Store>(
     authorization: Option<&str>,
     origins: &[String],
     now: u64,
-) -> Result<Option<Signed>, String> {
+) -> Result<Option<Signed>, Answer> {
     let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
         return Ok(None);
     };
-    let claims = jwt::signer(token.trim(), origins, now)?;
+    let claims = jwt::signer(token.trim(), origins, now)
+        .map_err(|why| Answer::failed(401, made(401, "the signature was not taken", why)))?;
     let key = format!("{SEEN}{}", claims.jti);
-    let before = kept.get(&key).await?;
+    let before = kept
+        .get(&key)
+        .await
+        .map_err(|why| Answer::failed(503, made(503, NOT_KEPT, why)))?;
     let ended = |until: &[u8]| {
         std::str::from_utf8(until)
             .ok()
@@ -177,7 +235,7 @@ pub async fn signer<S: Store>(
             .is_some_and(|u| u <= now)
     };
     if before.as_ref().is_some_and(|kv| !ended(&kv.value)) {
-        return Err(format!("the signature {} was already presented", claims.jti));
+        return Err(presented(&claims.jti));
     }
     Ok(Some(Signed {
         subject: claims.iss,
@@ -188,15 +246,21 @@ pub async fn signer<S: Store>(
 }
 
 /// The signature of a request C answered, taken: presented once at C.
-pub async fn took<S: Store>(kept: &S, signed: &Signed) -> Result<(), String> {
+pub async fn took<S: Store>(kept: &S, signed: &Signed) -> Result<(), Answer> {
     let put = Op::Put(signed.key.clone(), signed.until.to_string().into_bytes());
-    if !kept.txn(&[(&signed.key, signed.at)], vec![put]).await? {
-        return Err(format!(
-            "the signature {} was already presented",
-            signed.key.trim_start_matches(SEEN)
-        ));
+    match kept.txn(&[(&signed.key, signed.at)], vec![put]).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(presented(signed.key.trim_start_matches(SEEN))),
+        Err(why) => Err(Answer::failed(503, made(503, NOT_KEPT, why))),
     }
-    Ok(())
+}
+
+#[track_caller]
+fn presented(jti: &str) -> Answer {
+    Answer::failed(
+        401,
+        made(401, format!("the signature {jti} was already presented"), ""),
+    )
 }
 
 /// 「[Opus 5.5] The agent holding a name: its DID and the name as it holds it.」
@@ -301,7 +365,7 @@ pub async fn person_answer<S: Store>(
         who.level.as_str(),
         who.route.as_str(),
     );
-    let failed = |why: String| Answer::Said(503, why);
+    let failed = |why: String| Answer::failed(503, made(503, NOT_KEPT, why));
     match asked {
         Asked::Collected => match held.shown_to(person, level).await {
             Ok(seen) => Answer::Said(200, json!({ "collected": seen }).to_string()),
@@ -310,7 +374,9 @@ pub async fn person_answer<S: Store>(
         Asked::Act { named, from } => {
             let (did, collection, act) = match laye_said::collected::press(named, body) {
                 Ok(pressed) => pressed,
-                Err((status, why)) => return Answer::Said(status, json!({ "error": why }).to_string()),
+                Err((status, why)) => {
+                    return Answer::failed(status, made(status, "what was pressed was not done", why));
+                }
             };
             let kept = match held
                 .kept
@@ -332,10 +398,9 @@ pub async fn person_answer<S: Store>(
                 return Answer::HandOn;
             }
             if !held.theirs(&did, person, level).await {
-                return Answer::Said(
+                return Answer::failed(
                     403,
-                    json!({ "error": format!("what waits for {did} is not {by}'s to act on") })
-                        .to_string(),
+                    made(403, format!("what waits for {did} is not {by}'s to act on"), ""),
                 );
             }
             // "in truth there is always the Agent name,  and yes indeed that me a person, and in this case ROOT <-- so listen to it"
@@ -346,12 +411,7 @@ pub async fn person_answer<S: Store>(
                     Answer::Said(200, json!(after.remove(0)).to_string())
                 }
                 Ok(after) => Answer::Said(200, json!({ "collected": after }).to_string()),
-                Err(failure) => Answer::Said(
-                    409,
-                    serde_json::to_value(&failure)
-                        .unwrap_or_else(|e| json!({ "error": format!("{failure:?} ({e})") }))
-                        .to_string(),
-                ),
+                Err(failure) => Answer::failed(409, failure.pass("C answered the press")),
             }
         }
         _ => Answer::HandOn,
@@ -367,14 +427,14 @@ pub async fn answer<S: Store, N: Store>(
     body: &[u8],
     now: u64,
 ) -> Answer {
-    let failed = |why: String| Answer::Said(503, why);
+    let failed = |why: String| Answer::failed(503, made(503, NOT_KEPT, why));
     match asked {
         Asked::Admit => {
             let form = String::from_utf8_lossy(body);
             let (status, words) = names
                 .admit(subject, field(&form, "did").trim(), &field(&form, "label"), now)
                 .await;
-            Answer::Said(status, words)
+            said(status, words, "the key was not admitted")
         }
         Asked::Name => {
             #[derive(serde::Deserialize)]
@@ -384,12 +444,12 @@ pub async fn answer<S: Store, N: Store>(
                 given: Option<String>,
             }
             let Ok(asked) = serde_json::from_slice::<Asked>(body) else {
-                return Answer::Said(400, "a name is asked as {\"name\": ...}".into());
+                return Answer::failed(400, made(400, "a name is asked as {\"name\": ...}", ""));
             };
             let (status, words) = names
                 .name(subject, &asked.name, asked.given.as_deref(), now)
                 .await;
-            Answer::Said(status, words)
+            said(status, words, "the name was not given")
         }
         Asked::Import => {
             // "ok, i agree with the plan"
@@ -397,19 +457,22 @@ pub async fn answer<S: Store, N: Store>(
             // 「[Opus 5.5] key is written only where C keeps nothing yet, and only a key that admits」
             // 「[Opus 5.5] brings them.」
             if !names.admitters.iter().any(|a| a == subject) {
-                return Answer::Said(
+                return Answer::failed(
                     403,
-                    format!("{subject} is not a key laye takes to admit, and only such a key brings names to C"),
+                    made(403, format!("{subject} is not a key laye takes to admit, and only such a key brings names to C"), ""),
                 );
             }
             let Ok(brought) = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(body)
             else {
-                return Answer::Said(400, "what is brought is {\"/names/<name>\": \"<value>\", ...}".into());
+                return Answer::failed(
+                    400,
+                    made(400, "what is brought is {\"/names/<name>\": \"<value>\", ...}", ""),
+                );
             };
             let (mut kept, mut already) = (0, 0);
             for (key, value) in &brought {
                 if !IMPORTED.iter().any(|prefix| key.starts_with(prefix) && key.len() > prefix.len()) {
-                    return Answer::Said(400, format!("{key} is not one of {IMPORTED:?}"));
+                    return Answer::failed(400, made(400, format!("{key} is not one of {IMPORTED:?}"), ""));
                 }
                 let put = Op::Put(key.clone(), value.clone().into_bytes());
                 match held.kept.txn(&[(key, 0)], vec![put]).await {
@@ -422,9 +485,9 @@ pub async fn answer<S: Store, N: Store>(
         }
         Asked::Export => {
             if !names.admitters.iter().any(|a| a == subject) {
-                return Answer::Said(
+                return Answer::failed(
                     403,
-                    format!("{subject} is not a key laye takes to admit, and only such a key is handed what C admitted"),
+                    made(403, format!("{subject} is not a key laye takes to admit, and only such a key is handed what C admitted"), ""),
                 );
             }
             let mut handed = std::collections::BTreeMap::new();
@@ -473,9 +536,9 @@ pub async fn answer<S: Store, N: Store>(
                 return Answer::HandOn;
             };
             if says.is_empty() {
-                return Answer::Said(
+                return Answer::failed(
                     400,
-                    "what is said to a name crosses the row as text, and this said none".into(),
+                    made(400, "what is said to a name crosses the row as text, and this said none", ""),
                 );
             }
             let from = match held.called(subject).await {
@@ -594,7 +657,7 @@ mod tests {
         else {
             panic!("the admitter's key did not admit the session");
         };
-        let Answer::Said(403, _) =
+        let Answer::Failed(403, _) =
             answer(&held, &names, Asked::Admit, &did_of(&alder), form.as_bytes(), NOW).await
         else {
             panic!("a key laye does not take admitted a session");
@@ -605,7 +668,7 @@ mod tests {
             panic!("the admitted session did not take its name");
         };
         assert!(named.contains(&did_of(&slate)), "{named}");
-        let Answer::Said(401, _) =
+        let Answer::Failed(401, _) =
             answer(&held, &names, Asked::Name, &did_of(&alder), br#"{"name":"Slate"}"#, NOW).await
         else {
             panic!("a session nobody admitted took a name");
@@ -655,6 +718,47 @@ mod tests {
     // What C hands on, the laye behind C asks C of again, signed as it came. Read and
     // not taken, the signature is read again as often as it is presented, and C keeps
     // nothing of it: only what C answers is taken, once.
+    /// 「[Opus 5.5] A store that refuses, as Cloudflare refuses C's past its rows of the day.」
+    struct Refusing;
+
+    const REFUSED: &str = "Exceeded allowed rows written in Durable Objects free tier.";
+
+    impl laye_said::Store for Refusing {
+        async fn get(&self, _: &str) -> Result<Option<laye_said::Kv>, String> {
+            Err(REFUSED.into())
+        }
+        async fn under(&self, _: &str) -> Result<Vec<(String, laye_said::Kv)>, String> {
+            Err(REFUSED.into())
+        }
+        async fn txn(&self, _: &[(&str, i64)], _: Vec<laye_said::Op>) -> Result<bool, String> {
+            Err(REFUSED.into())
+        }
+    }
+
+    // "the receiver should be able to deal with not nice callers"
+    // 「[Opus 5.5] What C keeps refused is C's own 503, not the signature's 401.」
+    #[wasm_bindgen_test]
+    async fn what_c_keeps_refused_is_cs_own_error_not_the_signatures() {
+        let alder = laye_me::fresh();
+        let origins = vec![LAYE.to_string()];
+        let Err(Answer::Failed(503, error)) =
+            signer(&Refusing, Some(&signed(&alder)), &origins, NOW).await
+        else {
+            panic!("a refused store was answered as something other than C's 503");
+        };
+        assert_eq!(error.source(), Some("c"));
+        assert_eq!(error.severity(), sacred_error::Severity::Error);
+        assert_eq!(error.title(), super::NOT_KEPT);
+        assert_eq!(error.why(), REFUSED);
+        assert_eq!(error.code().map(|c| c.reason.as_str()), Some("EXECUTION_ERROR"));
+        let Err(Answer::Failed(401, refused)) =
+            signer(&Refusing, Some("Signed not-a-signature"), &origins, NOW).await
+        else {
+            panic!("a signature that is none was not refused 401");
+        };
+        assert_eq!(refused.severity(), sacred_error::Severity::Warn);
+    }
+
     #[wasm_bindgen_test]
     async fn a_signature_c_hands_on_is_read_and_nothing_is_written() {
         let kept = Kept(Held::default());
@@ -702,7 +806,7 @@ mod tests {
         })
         .to_string();
 
-        let Answer::Said(403, _) =
+        let Answer::Failed(403, _) =
             answer(&held, &names, Asked::Import, &did_of(&alder), brought.as_bytes(), NOW).await
         else {
             panic!("a key that does not admit brought names");
@@ -719,7 +823,7 @@ mod tests {
             panic!("bringing the same names again was refused");
         };
         assert_eq!(again, r#"{"already":5,"kept":0}"#, "nothing kept is written over");
-        let Answer::Said(400, _) = answer(
+        let Answer::Failed(400, _) = answer(
             &held,
             &names,
             Asked::Import,
@@ -748,7 +852,7 @@ mod tests {
 
         // "the problem is simple comprehension, i dont have it the way its given to me"
         // 「[Opus 5.5] What C holds of names is handed to a key that admits, and to no other.」
-        let Answer::Said(403, _) =
+        let Answer::Failed(403, _) =
             answer(&held, &names, Asked::Export, &did_of(&alder), b"", NOW).await
         else {
             panic!("a key that does not admit was handed what C admitted");
@@ -850,6 +954,7 @@ mod tests {
         {
             Answer::Said(200, released) => released,
             Answer::Said(status, why) => panic!("the person's release was refused: {status} {why}"),
+            Answer::Failed(status, why) => panic!("the person's release was refused: {status} {why:?}"),
             Answer::HandOn => panic!("the person's release was handed on"),
         };
         assert!(released.contains(&did_of(&slate)), "{released}");
