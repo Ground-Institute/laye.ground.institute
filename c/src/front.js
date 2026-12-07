@@ -101,3 +101,10 @@ export async function ownFailure(answered) {
   if (answered.status < 500) return null;
   return answered.clone().text().catch((unread) => String(unread));
 }
+
+// "you would think C being down, should bring the entire A2A down, how do you plan on making us more resilient still?"
+// 「[Opus 5.5] Whether C's answer is the one the asker gets. C's own failure, from 500, is not: the laye」
+// 「[Opus 5.5] behind C is asked as if C had handed it on, and answers what it holds.」
+export function cAnswered(answered) {
+  return !answered.headers.has(HANDS_ON) && answered.status < 500;
+}

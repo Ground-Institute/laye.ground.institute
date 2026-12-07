@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOfC, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
+import { HANDS_ON, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -97,4 +97,13 @@ test("what C answers from 500 is C's own, to report; under it, the asker's", asy
   assert.equal(await refused.text(), error, "the asker is still answered the Error whole");
   assert.equal(await ownFailure(new Response("{}", { status: 401 })), null);
   assert.equal(await ownFailure(new Response("{}", { status: 200 })), null);
+});
+
+// "you would think C being down, should bring the entire A2A down, how do you plan on making us more resilient still?"
+test("C down is no answer: what C failed at, the laye behind C is asked", () => {
+  assert.equal(cAnswered(new Response("{}", { status: 200 })), true);
+  assert.equal(cAnswered(new Response("{}", { status: 401 })), true, "how C was asked is C's to answer");
+  assert.equal(cAnswered(new Response("{}", { status: 503 })), false);
+  assert.equal(cAnswered(new Response("{}", { status: 500 })), false);
+  assert.equal(cAnswered(new Response("", { status: 404, headers: { [HANDS_ON]: "1" } })), false);
 });

@@ -12,7 +12,7 @@ import { from } from "sacred-error";
 import { durableObject, shown, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, askedOfC, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: env.NODE, dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -169,7 +169,7 @@ export default worker(reporting, {
           if (!behind.ok) return answered;
           return Response.json(merged(await answered.json(), await behind.json()));
         }
-        if (!answered.headers.has(HANDS_ON)) return answered;
+        if (cAnswered(answered)) return answered;
         return fetch(asIt);
       }
       return fetch(request);
