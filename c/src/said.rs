@@ -200,8 +200,8 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
 const SEEN: &str = "/seen/";
 
 // "the receiver should be able to deal with not nice callers"
-/// A request's signature, read and not yet taken: who signed it, and where C keeps
-/// that it was presented.
+/// 「[Opus 5.5] A request's signature, read and not yet taken: who signed it, and where C keeps」
+/// 「[Opus 5.5] that it was presented.」
 pub struct Signed {
     pub subject: String,
     key: String,
@@ -209,9 +209,9 @@ pub struct Signed {
     at: i64,
 }
 
-/// The session a request's signature is: its own key, for laye's origin,
-/// short-lived, and not presented before. Else why not. Nothing is written: a
-/// request C hands on is answered, and taken, behind C.
+/// 「[Opus 5.5] The session a request's signature is: its own key, for laye's origin,」
+/// 「[Opus 5.5] short-lived, and not presented before. Else why not. Nothing is written: a」
+/// 「[Opus 5.5] request C hands on is answered, and taken, behind C.」
 pub async fn signer<S: Store>(
     kept: &S,
     authorization: Option<&str>,
@@ -245,7 +245,7 @@ pub async fn signer<S: Store>(
     }))
 }
 
-/// The signature of a request C answered, taken: presented once at C.
+/// 「[Opus 5.5] The signature of a request C answered, taken: presented once at C.」
 pub async fn took<S: Store>(kept: &S, signed: &Signed) -> Result<(), Answer> {
     let put = Op::Put(signed.key.clone(), signed.until.to_string().into_bytes());
     match kept.txn(&[(&signed.key, signed.at)], vec![put]).await {
@@ -715,9 +715,9 @@ mod tests {
     }
 
     // "the receiver should be able to deal with not nice callers"
-    // What C hands on, the laye behind C asks C of again, signed as it came. Read and
-    // not taken, the signature is read again as often as it is presented, and C keeps
-    // nothing of it: only what C answers is taken, once.
+    // 「[Opus 5.5] What C hands on, the laye behind C asks C of again, signed as it came. Read and」
+    // 「[Opus 5.5] not taken, the signature is read again as often as it is presented, and C keeps」
+    // 「[Opus 5.5] nothing of it: only what C answers is taken, once.」
     /// 「[Opus 5.5] A store that refuses, as Cloudflare refuses C's past its rows of the day.」
     struct Refusing;
 
