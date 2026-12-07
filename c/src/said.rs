@@ -145,14 +145,25 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
 /// 「[Opus 5.5] Where C keeps the jti of each signature it took, until it ends.」
 const SEEN: &str = "/seen/";
 
-/// 「[Opus 5.5] The session a request's signature is: its own key, for laye's origin,」
-/// 「[Opus 5.5] short-lived, and presented once. Else why not.」
+// "the receiver should be able to deal with not nice callers"
+/// A request's signature, read and not yet taken: who signed it, and where C keeps
+/// that it was presented.
+pub struct Signed {
+    pub subject: String,
+    key: String,
+    until: u64,
+    at: i64,
+}
+
+/// The session a request's signature is: its own key, for laye's origin,
+/// short-lived, and not presented before. Else why not. Nothing is written: a
+/// request C hands on is answered, and taken, behind C.
 pub async fn signer<S: Store>(
     kept: &S,
     authorization: Option<&str>,
     origins: &[String],
     now: u64,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Signed>, String> {
     let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
         return Ok(None);
     };
@@ -168,12 +179,24 @@ pub async fn signer<S: Store>(
     if before.as_ref().is_some_and(|kv| !ended(&kv.value)) {
         return Err(format!("the signature {} was already presented", claims.jti));
     }
-    let at = before.map_or(0, |kv| kv.mod_revision);
-    let put = Op::Put(key.clone(), claims.exp.to_string().into_bytes());
-    if !kept.txn(&[(&key, at)], vec![put]).await? {
-        return Err(format!("the signature {} was already presented", claims.jti));
+    Ok(Some(Signed {
+        subject: claims.iss,
+        key,
+        until: claims.exp,
+        at: before.map_or(0, |kv| kv.mod_revision),
+    }))
+}
+
+/// The signature of a request C answered, taken: presented once at C.
+pub async fn took<S: Store>(kept: &S, signed: &Signed) -> Result<(), String> {
+    let put = Op::Put(signed.key.clone(), signed.until.to_string().into_bytes());
+    if !kept.txn(&[(&signed.key, signed.at)], vec![put]).await? {
+        return Err(format!(
+            "the signature {} was already presented",
+            signed.key.trim_start_matches(SEEN)
+        ));
     }
-    Ok(Some(claims.iss))
+    Ok(())
 }
 
 /// 「[Opus 5.5] The agent holding a name: its DID and the name as it holds it.」
@@ -195,25 +218,6 @@ async fn named<S: Store>(kept: &S, name: &str) -> Result<Option<(String, String)
             .to_string();
         (did.to_string(), called)
     }))
-}
-
-/// 「[Fable 5.2] A signature C took of a request it then hands on is one C answered nothing」
-/// 「[Fable 5.2] with: the laye behind C is presented it next and asks C of it first, and C」
-/// 「[Fable 5.2] refused its own second look. C lets go of it. Presented once still holds」
-/// 「[Fable 5.2] where the request is answered, by whoever answers it.」
-pub async fn let_go<S: Store>(
-    kept: &S,
-    authorization: Option<&str>,
-    origins: &[String],
-    now: u64,
-) -> Result<(), String> {
-    let Some(token) = authorization.and_then(|a| a.strip_prefix("Signed ")) else {
-        return Ok(());
-    };
-    let claims = jwt::signer(token.trim(), origins, now)?;
-    kept.txn(&[], vec![Op::Delete(format!("{SEEN}{}", claims.jti))])
-        .await?;
-    Ok(())
 }
 
 /// 「[Opus 5.5] A context for what is said without one: a UUID, as A2A writes one.」
@@ -531,7 +535,7 @@ pub async fn answer<S: Store, N: Store>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Asked, Who, answer, asked, let_go, person_answer, signer, who_bears};
+    use super::{Answer, Asked, Who, answer, asked, person_answer, signer, took, who_bears};
     use crate::kept::Kept;
     use crate::kept::tests::Held;
     use laye_said::Store;
@@ -609,15 +613,17 @@ mod tests {
 
         let authorization = signed(&alder);
         let origins = vec![LAYE.to_string()];
-        let subject = signer(&kept, Some(&authorization), &origins, NOW)
+        let signed = signer(&kept, Some(&authorization), &origins, NOW)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(subject, did_of(&alder));
+        assert_eq!(signed.subject, did_of(&alder));
+        took(&kept, &signed).await.unwrap();
         assert!(
             signer(&kept, Some(&authorization), &origins, NOW).await.is_err(),
             "a signature is taken once"
         );
+        let subject = signed.subject;
         assert!(signer(&kept, None, &origins, NOW).await.unwrap().is_none());
 
         let body = br#"{"message":{"messageId":"m-1","role":"ROLE_USER","parts":[{"text":"the build on k is red"}]}}"#;
@@ -645,26 +651,27 @@ mod tests {
         ));
     }
 
-    // 「[Fable 5.2] What C hands on, the laye behind C asks C of again, signed as it came.」
-    // 「[Fable 5.2] C let go of the signature it took, so its second look hands on too, and」
-    // 「[Fable 5.2] the say is answered behind C. Kept, C answered that second look 401:」
-    // 「[Fable 5.2] "the signature … was already presented".」
+    // "the receiver should be able to deal with not nice callers"
+    // What C hands on, the laye behind C asks C of again, signed as it came. Read and
+    // not taken, the signature is read again as often as it is presented, and C keeps
+    // nothing of it: only what C answers is taken, once.
     #[wasm_bindgen_test]
-    async fn a_signature_c_hands_on_is_presented_again_behind_c() {
+    async fn a_signature_c_hands_on_is_read_and_nothing_is_written() {
         let kept = Kept(Held::default());
         let alder = laye_me::fresh();
         let authorization = signed(&alder);
         let origins = vec![LAYE.to_string()];
-        let taken = signer(&kept, Some(&authorization), &origins, NOW).await;
-        assert_eq!(taken.unwrap().unwrap(), did_of(&alder));
+        let first = signer(&kept, Some(&authorization), &origins, NOW).await.unwrap().unwrap();
+        assert_eq!(first.subject, did_of(&alder));
+        let again = signer(&kept, Some(&authorization), &origins, NOW).await.unwrap().unwrap();
+        assert_eq!(again.subject, did_of(&alder));
+        assert!(kept.under("/seen/").await.unwrap().is_empty(), "C wrote what it only read");
+        took(&kept, &again).await.unwrap();
         assert!(
             signer(&kept, Some(&authorization), &origins, NOW).await.is_err(),
-            "a signature is taken once"
+            "a signature C answered is taken once"
         );
-        let_go(&kept, Some(&authorization), &origins, NOW).await.unwrap();
-        let again = signer(&kept, Some(&authorization), &origins, NOW).await;
-        assert_eq!(again.unwrap().unwrap(), did_of(&alder));
-        let_go(&kept, None, &origins, NOW).await.unwrap();
+        assert!(took(&kept, &first).await.is_err(), "the same signature is not taken twice");
     }
 
     // "ok, i agree with the plan"
