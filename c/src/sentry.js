@@ -15,7 +15,15 @@ import { Peer as RustPeer } from "../build/index.js";
 import { HANDS_ON, WATCH, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
-const reporting = (env) => ({ node: env.NODE, dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
+const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
+
+// 「[Opus 5.5] A DSN names who sends as its key: ix/sentry keeps C's errors under c.」
+function sentAs(dsn, key) {
+  if (!dsn) return dsn;
+  const at = new URL(dsn);
+  at.username = key;
+  return at.href;
+}
 
 // 「[Opus 5.5] C, as the layer that receives what its peer answered (src/said.rs C).」
 const C = from("c");
