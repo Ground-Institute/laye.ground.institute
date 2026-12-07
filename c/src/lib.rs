@@ -191,9 +191,9 @@ impl Peer {
         );
         let answer = said::answer(&held, &names, asked, &signed.subject, &body, now).await;
         // "the receiver should be able to deal with not nice callers"
-        // Only what C answers is taken, before the answer leaves: no other request is
-        // let in while C's storage is asked (kept.rs). What C hands on is presented
-        // behind C, and C writes nothing of it.
+        // 「[Opus 5.5] Only what C answers is taken, before the answer leaves: no other request is」
+        // 「[Opus 5.5] let in while C's storage is asked (kept.rs). What C hands on is presented」
+        // 「[Opus 5.5] behind C, and C writes nothing of it.」
         // 「[Opus 5.5] What C did not do is not taken either: it is asked again as it was.」
         if matches!(answer, said::Answer::Said(..))
             && let Err(refused) = said::took(&kept, &signed).await
