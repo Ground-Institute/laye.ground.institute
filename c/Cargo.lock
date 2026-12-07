@@ -1420,7 +1420,7 @@ dependencies = [
 [[package]]
 name = "laye-me"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=a16a058156bc2d93be3fea937c727ca437df409a#a16a058156bc2d93be3fea937c727ca437df409a"
+source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
 dependencies = [
  "bs58",
  "libp2p-identity",
@@ -1431,7 +1431,7 @@ dependencies = [
 [[package]]
 name = "laye-net"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=a16a058156bc2d93be3fea937c727ca437df409a#a16a058156bc2d93be3fea937c727ca437df409a"
+source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
 dependencies = [
  "futures",
  "futures-timer",
@@ -1452,7 +1452,7 @@ dependencies = [
 [[package]]
 name = "laye-protocol"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=a16a058156bc2d93be3fea937c727ca437df409a#a16a058156bc2d93be3fea937c727ca437df409a"
+source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
 dependencies = [
  "serde",
 ]
@@ -1460,7 +1460,7 @@ dependencies = [
 [[package]]
 name = "laye-said"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=a16a058156bc2d93be3fea937c727ca437df409a#a16a058156bc2d93be3fea937c727ca437df409a"
+source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
 dependencies = [
  "base64",
  "chrono",
@@ -2805,7 +2805,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "sacred-error"
 version = "0.1.0"
-source = "git+https://github.com/teranos/sacred-error?rev=54f3f4be6f3da8b09246cceecc966fc99cae1031#54f3f4be6f3da8b09246cceecc966fc99cae1031"
+source = "git+https://github.com/teranos/sacred-error?rev=99ba2a22e9c88c2fe8f5c30846cd4d05eaeac054#99ba2a22e9c88c2fe8f5c30846cd4d05eaeac054"
 dependencies = [
  "serde",
  "serde_json",

@@ -47,7 +47,12 @@ pub enum Asked<'a> {
     Collected,
     /// 「[Opus 5.5] `POST /laye/collected/act`, or `/laye/collected/<act>` as ag presses it:」
     /// 「[Opus 5.5] a person's press on what waits for one agent.」
-    Act { named: Option<&'a str> },
+    ///
+    /// "and if it was via a live-activity or via ag"
+    /// 「[Fable 5.2] `from` is where the press was made, as C took it in: laye's page at」
+    /// 「[Fable 5.2] `/laye/collected/act`, ag at `/laye/collected/<act>` (mycelia.d,」
+    /// 「[Fable 5.2] layePressUrlInto). Under `/api/` C is not told, and it is empty.」
+    Act { named: Option<&'a str>, from: &'a str },
     /// 「[Opus 5.5] `GET /laye/collected/watch`, a WebSocket: what waits on a person, handed」
     /// 「[Opus 5.5] to them whole each time it changes at C.」
     Watch,
@@ -104,10 +109,11 @@ pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
             .unwrap_or(path)
             .strip_prefix("/laye/collected/");
         if act == Some("act") {
-            return Some(Asked::Act { named: None });
+            return Some(Asked::Act { named: None, from: "laye's page" });
         }
         if let Some(act) = act.filter(|act| ACTS.contains(act)) {
-            return Some(Asked::Act { named: Some(act) });
+            let from = if path.starts_with("/api") { "" } else { "ag" };
+            return Some(Asked::Act { named: Some(act), from });
         }
     }
     if let Some(rest) = path.strip_prefix("/a2a/") {
@@ -297,7 +303,7 @@ pub async fn person_answer<S: Store>(
             Ok(seen) => Answer::Said(200, json!({ "collected": seen }).to_string()),
             Err(why) => failed(why),
         },
-        Asked::Act { named } => {
+        Asked::Act { named, from } => {
             let (did, collection, act) = match laye_said::collected::press(named, body) {
                 Ok(pressed) => pressed,
                 Err((status, why)) => return Answer::Said(status, json!({ "error": why }).to_string()),
@@ -328,7 +334,10 @@ pub async fn person_answer<S: Store>(
                         .to_string(),
                 );
             }
-            match held.act(&did, collection.as_deref(), &act, by, now).await {
+            // "in truth there is always the Agent name,  and yes indeed that me a person, and in this case ROOT <-- so listen to it"
+            let let_go =
+                laye_said::collected::By::pressed(by, level == laye_said::sessions::ROOT, from);
+            match held.act(&did, collection.as_deref(), &act, let_go, now).await {
                 Ok(mut after) if after.len() == 1 => {
                     Answer::Said(200, json!(after.remove(0)).to_string())
                 }
@@ -825,7 +834,7 @@ mod tests {
         let press = format!(r#"{{"to":"{}"}}"#, did_of(&slate));
         let released = match person_answer(
             &held,
-            Asked::Act { named: Some("release") },
+            Asked::Act { named: Some("release"), from: "ag" },
             &who,
             press.as_bytes(),
             NOW,
@@ -841,13 +850,17 @@ mod tests {
         let news = kept.under(laye_said::collected::NEWS).await.unwrap();
         let news = String::from_utf8(news[0].1.value.clone()).unwrap();
         assert!(news.contains("github:1 to Slate"), "{news}");
+        // "ROOT released this to you from the island: Weft said it at 11:25."
+        // 「[Fable 5.2] What went begins with who let it go and where they pressed: here, ag.」
+        assert!(news.contains("ROOT released this to you from ag: "), "{news}");
+        assert!(!news.contains("No person said any of it"), "{news}");
 
         // "why cant i deny it"
         // 「[Opus 5.5] A press on a collection C does not hold goes on to the laye behind C, though」
         // 「[Opus 5.5] C holds others for the same key.」
         let not_c = format!(r#"{{"to":"{}","collection":"46ba13e0a158f7b8"}}"#, did_of(&slate));
         assert!(matches!(
-            person_answer(&held, Asked::Act { named: Some("cancel") }, &who, not_c.as_bytes(), NOW)
+            person_answer(&held, Asked::Act { named: Some("cancel"), from: "ag" }, &who, not_c.as_bytes(), NOW)
                 .await,
             Answer::HandOn
         ));
@@ -856,7 +869,7 @@ mod tests {
         assert!(matches!(
             person_answer(
                 &held,
-                Asked::Act { named: Some("release") },
+                Asked::Act { named: Some("release"), from: "ag" },
                 &who,
                 elsewhere.as_bytes(),
                 NOW,
