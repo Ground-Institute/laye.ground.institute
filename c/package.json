@@ -2,6 +2,6 @@
   "private": true,
   "dependencies": {
     "@sentry/cloudflare": "11.16.0",
-    "sacred-error": "github:teranos/sacred-error#54f3f4be6f3da8b09246cceecc966fc99cae1031"
+    "sacred-error": "github:teranos/sacred-error#c0990e9884a3e2697bb94c4412214a9adf54029e"
   }
 }

@@ -24,6 +24,10 @@
   ],
   "workers_dev": false,
   "vars": {
+    // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+    // 「[Opus 5.5] The node that keeps every error: q's ix/sentry, C's errors sent as c. Sentry's DSN,」
+    // 「[Opus 5.5] SENTRY_DSN, is where they go when q does not take them.」
+    "NODE": "https://tim@example.com/ix/sentry/1",
     // Where a browser's laye dials C.
     "LISTEN": "/dns4/c.sbvh.nl/tcp/443/wss",
     // The topics C carries between the peers connected to it: the cluster's,

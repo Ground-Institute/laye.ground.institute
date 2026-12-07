@@ -112,7 +112,7 @@ impl Peer {
     async fn said(&self, req: &mut Request, asked: said::Asked<'_>) -> Result<Response> {
         let did = match self.held.borrow().as_ref() {
             Some(held) => held.did.clone(),
-            None => return Response::error("the peer is not held", 500),
+            None => return failure(500, said::made(500, "the peer is not held", "")),
         };
         let kept = kept::Kept(kept::InStorage(self.state.storage()));
         let mut origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
@@ -141,7 +141,7 @@ impl Peer {
             let from = self.env.var("SESSIONS_FROM")?.to_string();
             let who = match said::who_bears(bearer.trim(), &from, now) {
                 Ok(who) => who,
-                Err(why) => return Response::error(why, 401),
+                Err(why) => return failure(401, said::made(401, "the session was not taken", why)),
             };
             let held = laye_said::collected::Collections {
                 kept: &kept,
@@ -163,7 +163,7 @@ impl Peer {
                 Ok(Some(signed)) => signed,
                 // 「[Opus 5.5] No session signed it: the laye behind C reads it.」
                 Ok(None) => return handed_on(),
-                Err(why) => return Response::error(why, 401),
+                Err(refused) => return answered(refused),
             };
         let body = req.bytes().await?;
         let held = laye_said::collected::Collections {
@@ -194,10 +194,11 @@ impl Peer {
         // Only what C answers is taken, before the answer leaves: no other request is
         // let in while C's storage is asked (kept.rs). What C hands on is presented
         // behind C, and C writes nothing of it.
+        // 「[Opus 5.5] What C did not do is not taken either: it is asked again as it was.」
         if matches!(answer, said::Answer::Said(..))
-            && let Err(why) = said::took(&kept, &signed).await
+            && let Err(refused) = said::took(&kept, &signed).await
         {
-            return Response::error(why, 401);
+            return answered(refused);
         }
         if changes && matches!(answer, said::Answer::Said(200, _)) {
             self.tell_watchers(&held).await;
@@ -259,18 +260,20 @@ struct Watcher {
 fn answered(answer: said::Answer) -> Result<Response> {
     match answer {
         said::Answer::Said(status, words) => {
-            let mut resp = if status == 200 {
-                Response::ok(words)?
-            } else {
-                Response::error(words, status)?
-            };
-            if status == 200 {
-                resp.headers_mut().set("Content-Type", "application/json")?;
-            }
+            let mut resp = Response::ok(words)?.with_status(status);
+            resp.headers_mut().set("Content-Type", "application/json")?;
             Ok(resp)
         }
+        said::Answer::Failed(status, error) => failure(status, *error),
         said::Answer::HandOn => handed_on(),
     }
+}
+
+// "Errors are sacred. Never collapsed, dropped, swallowed or suppressed."
+/// 「[Opus 5.5] What C did not do, answered with the Error whole: src/sentry.js reports what is C's own,」
+/// 「[Opus 5.5] from 500, to the node first.」
+fn failure(status: u16, error: sacred_error::Error) -> Result<Response> {
+    Ok(Response::from_json(&error)?.with_status(status))
 }
 
 /// 「[Opus 5.5] C does not answer this: src/sentry.js hands it on as it came.」
@@ -311,7 +314,9 @@ impl DurableObject for Peer {
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
-        self.started()?;
+        if let Err(why) = self.started() {
+            return failure(500, said::made(500, "the peer did not start", why.to_string()));
+        }
         let method = req.method().to_string();
         let path = req.path();
         if let Some(asked) = said::asked(&method, &path) {
@@ -320,14 +325,14 @@ impl DurableObject for Peer {
         if req.path() == "/peer" {
             let held = self.held.borrow();
             let Some(held) = held.as_ref() else {
-                return Response::error("the peer is not held", 500);
+                return failure(500, said::made(500, "the peer is not held", ""));
             };
             return Response::from_json(
                 &serde_json::json!({ "peer": held.peer, "dial": held.dial, "recent": *held.recent.borrow() }),
             );
         }
         if req.headers().get("Upgrade")?.as_deref() != Some("websocket") {
-            return Response::error("C takes a WebSocket here", 426);
+            return failure(426, said::made(426, "C takes a WebSocket here", ""));
         }
         let pair = WebSocketPair::new()?;
         let socket: &web_sys::WebSocket = pair.server.as_ref();
@@ -338,7 +343,7 @@ impl DurableObject for Peer {
             .as_ref()
             .is_some_and(|held| held.accepting.accept(socket.clone()));
         if !taken {
-            return Response::error("the peer is gone", 503);
+            return failure(503, said::made(503, "the peer is gone", ""));
         }
         pair.server.accept()?;
         if let Some(held) = self.held.borrow().as_ref() {

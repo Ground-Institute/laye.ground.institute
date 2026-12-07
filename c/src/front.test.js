@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOfC, events, handedOn, merged, onTheRow, rowAsJson } from "./front.js";
+import { askedOfC, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -87,4 +87,14 @@ test("what C left on the row stands after the row's own", () => {
 test("a C that is told no name for laye hands nothing on", () => {
   assert.equal(handedOn(at("https://laye.ground.institute/laye/me"), undefined), false);
   assert.equal(handedOn(at("https://laye.ground.institute/laye/me"), ""), false);
+});
+
+// "how are we treating error's ? is any of it in line with the recent sacred-error work ?"
+test("what C answers from 500 is C's own, to report; under it, the asker's", async () => {
+  const error = JSON.stringify({ id: "c-1", severity: "error", context: { surface: "c" }, title: "C could not read or write what it keeps", why: "Exceeded allowed rows written in Durable Objects free tier.", at: "" });
+  const refused = new Response(error, { status: 503 });
+  assert.equal(await ownFailure(refused), error);
+  assert.equal(await refused.text(), error, "the asker is still answered the Error whole");
+  assert.equal(await ownFailure(new Response("{}", { status: 401 })), null);
+  assert.equal(await ownFailure(new Response("{}", { status: 200 })), null);
 });
