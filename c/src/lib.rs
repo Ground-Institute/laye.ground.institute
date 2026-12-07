@@ -158,9 +158,9 @@ impl Peer {
             }
             return answered(answer);
         }
-        let subject =
+        let signed =
             match said::signer(&kept, authorization.as_deref(), &origins, now).await {
-                Ok(Some(subject)) => subject,
+                Ok(Some(signed)) => signed,
                 // 「[Opus 5.5] No session signed it: the laye behind C reads it.」
                 Ok(None) => return handed_on(),
                 Err(why) => return Response::error(why, 401),
@@ -189,16 +189,18 @@ impl Peer {
             asked,
             said::Asked::Send { .. } | said::Asked::Received { .. } | said::Asked::Import
         );
-        let answer = said::answer(&held, &names, asked, &subject, &body, now).await;
+        let answer = said::answer(&held, &names, asked, &signed.subject, &body, now).await;
+        // "the receiver should be able to deal with not nice callers"
+        // Only what C answers is taken, before the answer leaves: no other request is
+        // let in while C's storage is asked (kept.rs). What C hands on is presented
+        // behind C, and C writes nothing of it.
+        if matches!(answer, said::Answer::Said(..))
+            && let Err(why) = said::took(&kept, &signed).await
+        {
+            return Response::error(why, 401);
+        }
         if changes && matches!(answer, said::Answer::Said(200, _)) {
             self.tell_watchers(&held).await;
-        }
-        // 「[Fable 5.2] What C hands on is answered behind C, which is presented the same」
-        // 「[Fable 5.2] signature: C lets go of the one it took.」
-        if matches!(answer, said::Answer::HandOn)
-            && let Err(why) = said::let_go(&kept, authorization.as_deref(), &origins, now).await
-        {
-            return Response::error(why, 503);
         }
         answered(answer)
     }
