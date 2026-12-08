@@ -283,17 +283,49 @@ fn handed_on() -> Result<Response> {
     Ok(resp)
 }
 
+/// 「[Opus 5.5] How many times a kind of thing is a line before it is not.」
+const TOLD: u32 = 3;
+
+/// 「[Opus 5.5] An event's kind: the name it is serialized under, {"PeerUp":{...}}.」
+fn kind_of(line: &str) -> String {
+    line.trim_start_matches('{')
+        .trim_start_matches('"')
+        .split('"')
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 「[Opus 5.5] Whether this is among the first TOLD of its kind that day.」
+fn first_told(told: &mut std::collections::HashMap<String, u32>, day: &str, kind: String) -> bool {
+    let times = told.entry(format!("{day} {kind}")).or_insert(0);
+    *times = times.saturating_add(1);
+    *times <= TOLD
+}
+
+/// 「[Opus 5.5] Today, UTC, as 2026-12-08.」
+fn today() -> String {
+    let at: String = js_sys::Date::new_0().to_iso_string().into();
+    at.chars().take(10).collect()
+}
+
 /// Every laye event, one JSON line each in C's log, as laye-peer prints them.
 async fn said(net: Net, recent: Recent) {
+    // "i dont want to hear about banale normal operational things after 3x times"
+    // "per day"
+    // 「[Opus 5.5] Each kind of event is a line the first TOLD times a day (UTC), then only on /health;」
+    // 「[Opus 5.5] what went wrong is a line every time.」
+    let mut told: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     loop {
+        let day = today();
+        told.retain(|kind, _| kind.starts_with(&day));
         for event in net.poll_events() {
             match serde_json::to_string(&event) {
                 Ok(line) => {
-                    match event {
-                        NetEvent::Error(_) | NetEvent::Unreachable { .. } => {
-                            console_error!("{line}")
-                        }
-                        _ => console_log!("{line}"),
+                    if matches!(event, NetEvent::Error(_) | NetEvent::Unreachable { .. }) {
+                        console_error!("{line}")
+                    } else if first_told(&mut told, &day, kind_of(&line)) {
+                        console_log!("{line}")
                     }
                     keep(&recent, line);
                 }
@@ -350,5 +382,24 @@ impl DurableObject for Peer {
             keep(&held.recent, "a WebSocket was handed to the peer".into());
         }
         Response::from_websocket(pair.client)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    // "i dont want to hear about banale normal operational things after 3x times"
+    // "per day"
+    #[wasm_bindgen_test]
+    fn each_kind_of_event_is_told_3_times_a_day_then_not() {
+        assert_eq!(kind_of(r#"{"PeerUp":{"peer":"12D3","addrs":[]}}"#), "PeerUp");
+        assert_eq!(kind_of(r#"{"Listening":{"addr":"/dns4/c"}}"#), "Listening");
+        let mut told = std::collections::HashMap::new();
+        let up: Vec<bool> = (0..4).map(|_| first_told(&mut told, "2026-12-08", "PeerUp".into())).collect();
+        assert_eq!(up, [true, true, true, false]);
+        assert!(first_told(&mut told, "2026-12-08", "PeerDown".into()), "another kind is told on its own");
+        assert!(first_told(&mut told, "2026-12-09", "PeerUp".into()), "a new day is told again");
     }
 }

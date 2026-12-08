@@ -109,8 +109,8 @@ export function cAnswered(answered) {
   return !answered.headers.has(HANDS_ON) && answered.status < 500;
 }
 
-// "C being up matters"
 // "a bad sender should not be able to echaust the free tier,"
+// "C being up matters"
 // "like, duh, those will occur, many many many times over, and C should not care about bad senders, "
 // "period."
 // "nto the clients responsibility to play nice"
@@ -120,4 +120,71 @@ export function handedOnByC(request) {
   const headers = new Headers(request.headers);
   headers.set(HANDS_ON, "1");
   return new Request(request, { headers });
+}
+
+// "a bad sender should not be able to echaust the free tier,"
+// "C being up matters"
+// 「[Opus 5.5] A GET C answered it holds nothing of is remembered for NOT_HELD_FOR: asked again,」
+// 「[Opus 5.5] it goes on without C asking itself. Only where it goes is remembered, nobody's」
+// 「[Opus 5.5] answer, so no signature is needed for it.」
+export const NOT_HELD_FOR = 30_000;
+const MOST_REMEMBERED = 10_000;
+
+export function remembersNotHeld(url, method) {
+  return method === "GET" && url.pathname !== "/laye/collected";
+}
+
+export class NotHeld {
+  constructor(now = Date.now) {
+    this.now = now;
+    this.seen = new Map();
+  }
+
+  has(href) {
+    const at = this.seen.get(href);
+    if (at === undefined) return false;
+    if (this.now() - at < NOT_HELD_FOR) return true;
+    this.seen.delete(href);
+    return false;
+  }
+
+  add(href) {
+    if (this.seen.size >= MOST_REMEMBERED) this.seen.clear();
+    this.seen.set(href, this.now());
+  }
+}
+
+// "i dont want to hear about banale normal operational things after 3x times"
+// "per day"
+// 「[Opus 5.5] Each kind of thing C does is a line the first TOLD times a day (UTC), then not;」
+// 「[Opus 5.5] what went wrong, from 500, is a line every time. Counted while this isolate lives.」
+export const TOLD = 3;
+
+export class Told {
+  constructor(now = Date.now) {
+    this.now = now;
+    this.day = "";
+    this.times = new Map();
+  }
+
+  first(kind) {
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    if (day !== this.day) {
+      this.day = day;
+      this.times.clear();
+    }
+    const times = (this.times.get(kind) || 0) + 1;
+    if (times === 1 && this.times.size >= MOST_REMEMBERED) this.times.clear();
+    this.times.set(kind, times);
+    return times <= TOLD;
+  }
+}
+
+// 「[Opus 5.5] A request's kind: its method, name, path with each id as :id, and its status.」
+export function kindOf(url, method, status) {
+  const path = url.pathname
+    .replace(/^\/am\/statusline\/[^/]+$/, "/am/statusline/:id")
+    .replace(/^\/a2a\/[^/]+\//, "/a2a/:name/")
+    .replace(/^\/a2a\/:name\/tasks\/[^/]+$/, "/a2a/:name/tasks/:id");
+  return `${method} ${url.hostname}${path} ${status}`;
 }
