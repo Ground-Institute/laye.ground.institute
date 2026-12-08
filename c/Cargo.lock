@@ -1421,7 +1421,7 @@ dependencies = [
 [[package]]
 name = "laye-me"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
+source = "git+https://github.com/Ground-Institute/laye?rev=86f530aa70fcdd54999848f6d2e9e1c0e9cafec9#86f530aa70fcdd54999848f6d2e9e1c0e9cafec9"
 dependencies = [
  "bs58",
  "libp2p-identity",
@@ -1432,7 +1432,7 @@ dependencies = [
 [[package]]
 name = "laye-net"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
+source = "git+https://github.com/Ground-Institute/laye?rev=86f530aa70fcdd54999848f6d2e9e1c0e9cafec9#86f530aa70fcdd54999848f6d2e9e1c0e9cafec9"
 dependencies = [
  "futures",
  "futures-timer",
@@ -1453,7 +1453,7 @@ dependencies = [
 [[package]]
 name = "laye-protocol"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
+source = "git+https://github.com/Ground-Institute/laye?rev=86f530aa70fcdd54999848f6d2e9e1c0e9cafec9#86f530aa70fcdd54999848f6d2e9e1c0e9cafec9"
 dependencies = [
  "serde",
 ]
@@ -1461,7 +1461,7 @@ dependencies = [
 [[package]]
 name = "laye-said"
 version = "0.0.0"
-source = "git+https://github.com/Ground-Institute/laye?rev=024b9725f5158ba179f047dd1595f245f64e38a7#024b9725f5158ba179f047dd1595f245f64e38a7"
+source = "git+https://github.com/Ground-Institute/laye?rev=86f530aa70fcdd54999848f6d2e9e1c0e9cafec9#86f530aa70fcdd54999848f6d2e9e1c0e9cafec9"
 dependencies = [
  "base64",
  "chrono",

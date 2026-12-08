@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, NOT_HELD_FOR, NotHeld, askedOfC, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, KEPT_FOR, Kept, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -16,41 +16,6 @@ test("at laye's name, everything is handed on as it came, who administers it too
 test("at its own name, C is the peer it always was", () => {
   for (const path of ["/", "/health", "/peer", "/laye/administrator/sbvh", "/laye/me"]) {
     assert.equal(handedOn(at(`https://c.sbvh.nl${path}`), LAYE), false, path);
-  }
-});
-
-// "so comms stay online, even when working on a QNTX heavily"
-test("what is said to a name is asked of C first, and nothing else is", () => {
-  const laye = (path) => at(`https://laye.ground.institute${path}`);
-  assert.equal(askedOfC(laye("/a2a/Slate/message:send"), "POST"), true);
-  assert.equal(askedOfC(laye("/a2a/Ada%20Lovelace/tasks/01a1"), "GET"), true);
-  assert.equal(askedOfC(laye("/am/statusline/n-1"), "GET"), true);
-  assert.equal(askedOfC(laye("/auth/admit"), "POST"), true);
-  assert.equal(askedOfC(laye("/i/name"), "POST"), true);
-  assert.equal(askedOfC(laye("/i/name"), "GET"), false);
-  assert.equal(askedOfC(laye("/laye/kept/import"), "POST"), true);
-  assert.equal(askedOfC(laye("/laye/kept/export"), "POST"), true);
-  for (const [path, method] of [
-    ["/a2a/Slate/message:send", "GET"],
-    ["/a2a/message:send", "POST"],
-    ["/a2a/.well-known/agent-card.json", "GET"],
-    ["/a2a/Slate/tasks/", "GET"],
-    ["/am/statusline", "GET"],
-    ["/laye/me", "GET"],
-    ["/auth/token", "POST"],
-  ]) {
-    assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
-  }
-});
-
-test("what waits on a person, and their press on it, is asked of C first", () => {
-  const laye = (path) => at(`https://laye.ground.institute${path}`);
-  assert.equal(askedOfC(laye("/laye/collected"), "GET"), true);
-  for (const path of ["/laye/collected/act", "/laye/collected/release", "/api/laye/collected/hold", "/laye/collected/edit"]) {
-    assert.equal(askedOfC(laye(path), "POST"), true, path);
-  }
-  for (const [path, method] of [["/laye/collected/watch", "GET"], ["/laye/collected/said", "POST"], ["/laye/collected/burn", "POST"]]) {
-    assert.equal(askedOfC(laye(path), method), false, `${method} ${path}`);
   }
 });
 
@@ -146,3 +111,21 @@ test("a GET C holds nothing of is not asked of C again for a while, and then is"
   assert.equal(remembersNotHeld(laye("/laye/collected"), "GET"), false, "what waits is shown whole");
 });
 
+
+// "c should not care about a bad sender"
+test("the same ask within KEPT_FOR is answered as before, without asking C again", async () => {
+  let now = 0;
+  const kept = new Kept(() => now);
+  const ask = (auth) => new Request("https://laye.ground.institute/am/statusline/n-1", { headers: auth ? { Authorization: auth } : {} });
+  const key = Kept.key(ask("Bearer a"));
+  assert.equal(kept.get(key), null);
+  const given = await kept.keep(key, Response.json({ said: 1 }, { status: 200 }));
+  assert.deepEqual(await given.json(), { said: 1 });
+  now = KEPT_FOR - 1;
+  const again = kept.get(key);
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), { said: 1 });
+  assert.equal(kept.get(Kept.key(ask("Bearer b"))), null, "who asked is part of the ask");
+  now = KEPT_FOR;
+  assert.equal(kept.get(key), null, "after KEPT_FOR C is asked again");
+});

@@ -16,11 +16,12 @@
   // c.sbvh.nl, a custom hostname of the ground.institute zone (q.sbvh.nl's
   // infra/route53.tf points it there), and nowhere else: q, k and l dial c.sbvh.nl.
   "routes": [
-    { "pattern": "c.sbvh.nl/*", "zone_name": "ground.institute" },
+    { "pattern": "c.sbvh.nl/*", "zone_name": "ground.institute" }
     // "ok, so i want C to be the one"
-    // 「[Fable 5.2] laye's own name. It reaches C once its record goes through Cloudflare;」
-    // 「[Fable 5.2] what C does not answer there goes on to where that record points.」
-    { "pattern": "laye.ground.institute/*", "zone_name": "ground.institute" }
+    // "c should not care about a bad sender"
+    // "but these are' layes' what  if laye adds another one"
+    // 「[Opus 5.5] laye's own name reaches C only where laye names it C's (laye-said at_c): C's」
+    // 「[Opus 5.5] deploy routes those, from the laye commit C builds (ci/c.nix), not this file.」
   ],
   "workers_dev": false,
   "vars": {
