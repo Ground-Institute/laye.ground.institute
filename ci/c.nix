@@ -63,6 +63,21 @@ in
           workingDirectory = "c";
         };
       }
+      # "C being up matters"
+      # 「[Opus 5.5] When C has used its requests for the day, laye's name goes to the laye behind」
+      # 「[Opus 5.5] C rather than to an error. wrangler.jsonc cannot say so, and every deploy sets the」
+      # 「[Opus 5.5] route back, so it is set again here, and the deploy fails if it is not.」
+      {
+        name = "laye's name fails open to the laye behind C";
+        env.TOKEN = "\${{ secrets.CLOUDFLARE_API_TOKEN }}";
+        run = ''
+          api=https://api.cloudflare.com/client/v4
+          zone=$(curl -fsS "$api/zones?name=ground.institute" -H "Authorization: Bearer $TOKEN" | jq -r '.result[0].id')
+          route=$(curl -fsS "$api/zones/$zone/workers/routes" -H "Authorization: Bearer $TOKEN" | jq -r '.result[] | select(.pattern == "laye.ground.institute/*") | .id')
+          curl -fsS -X PUT "$api/zones/$zone/workers/routes/$route" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+            --data '{"pattern":"laye.ground.institute/*","script":"c","request_limit_fail_open":true}' | jq -e '.result.request_limit_fail_open'
+        '';
+      }
     ];
   };
 }

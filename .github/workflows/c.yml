@@ -70,6 +70,13 @@
             "workingDirectory": "c",
             "wranglerVersion": "4.156.0"
           }
+        },
+        {
+          "env": {
+            "TOKEN": "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+          },
+          "name": "laye's name fails open to the laye behind C",
+          "run": "api=https://api.cloudflare.com/client/v4\nzone=$(curl -fsS \"$api/zones?name=ground.institute\" -H \"Authorization: Bearer $TOKEN\" | jq -r '.result[0].id')\nroute=$(curl -fsS \"$api/zones/$zone/workers/routes\" -H \"Authorization: Bearer $TOKEN\" | jq -r '.result[] | select(.pattern == \"laye.ground.institute/*\") | .id')\ncurl -fsS -X PUT \"$api/zones/$zone/workers/routes/$route\" -H \"Authorization: Bearer $TOKEN\" -H 'content-type: application/json' \\\n  --data '{\"pattern\":\"laye.ground.institute/*\",\"script\":\"c\",\"request_limit_fail_open\":true}' | jq -e '.result.request_limit_fail_open'\n"
         }
       ]
     }
