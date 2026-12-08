@@ -14,7 +14,7 @@ use base64::Engine;
 use laye_net::{Accepting, Net, NetEvent, Topic};
 use worker::{
     DurableObject, Env, Request, Response, Result, State, WebSocketPair, console_error,
-    console_log, durable_object,
+    durable_object,
 };
 
 mod kept;
@@ -90,10 +90,6 @@ impl Peer {
         wasm_bindgen_futures::spawn_local(drive);
         let recent: Recent = Rc::new(RefCell::new(VecDeque::new()));
         wasm_bindgen_futures::spawn_local(said(net, recent.clone()));
-        console_log!(
-            "{}",
-            serde_json::json!({ "peer": peer, "dial": format!("{listen}/p2p/{peer}") })
-        );
         *self.held.borrow_mut() = Some(Held {
             dial: format!("{listen}/p2p/{peer}"),
             peer,
@@ -283,53 +279,49 @@ fn handed_on() -> Result<Response> {
     Ok(resp)
 }
 
-/// 「[Opus 5.5] How many times a kind of thing is a line before it is not.」
-const TOLD: u32 = 3;
+// "there is no erason why need more than 10K log lines per day"
+const LINES_AN_HOUR: u32 = 10_000 / 24;
 
-/// 「[Opus 5.5] An event's kind: the name it is serialized under, {"PeerUp":{...}}.」
-fn kind_of(line: &str) -> String {
-    line.trim_start_matches('{')
-        .trim_start_matches('"')
-        .split('"')
-        .next()
-        .unwrap_or_default()
-        .to_string()
+#[derive(Default)]
+struct Lines {
+    hour: u64,
+    written: u32,
 }
 
-/// 「[Opus 5.5] Whether this is among the first TOLD of its kind that day.」
-fn first_told(told: &mut std::collections::HashMap<String, u32>, day: &str, kind: String) -> bool {
-    let times = told.entry(format!("{day} {kind}")).or_insert(0);
-    *times = times.saturating_add(1);
-    *times <= TOLD
+impl Lines {
+    fn room(&mut self, hour: u64) -> bool {
+        if hour != self.hour {
+            self.hour = hour;
+            self.written = 0;
+        }
+        self.written = self.written.saturating_add(1);
+        self.written <= LINES_AN_HOUR
+    }
 }
 
-/// 「[Opus 5.5] Today, UTC, as 2026-12-08.」
-fn today() -> String {
-    let at: String = js_sys::Date::new_0().to_iso_string().into();
-    at.chars().take(10).collect()
-}
-
-/// Every laye event, one JSON line each in C's log, as laye-peer prints them.
+/// 「[Opus 5.5] Every laye event, kept for /health.」
 async fn said(net: Net, recent: Recent) {
-    // "i dont want to hear about banale normal operational things after 3x times"
-    // "per day"
-    // 「[Opus 5.5] Each kind of event is a line the first TOLD times a day (UTC), then only on /health;」
-    // 「[Opus 5.5] what went wrong is a line every time.」
-    let mut told: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    // "stop writing loglines for banale things"
+    // 「[Opus 5.5] A line only for what went wrong,」
+    // "over an hour i cant believe we need more than x loglines"
+    // 「[Opus 5.5] and no more of them an hour than 10,000 a day allows.」
+    let mut lines = Lines::default();
     loop {
-        let day = today();
-        told.retain(|kind, _| kind.starts_with(&day));
+        let hour = (js_sys::Date::now() / 3_600_000.0) as u64;
         for event in net.poll_events() {
             match serde_json::to_string(&event) {
                 Ok(line) => {
-                    if matches!(event, NetEvent::Error(_) | NetEvent::Unreachable { .. }) {
+                    let wrong = matches!(event, NetEvent::Error(_) | NetEvent::Unreachable { .. });
+                    if wrong && lines.room(hour) {
                         console_error!("{line}")
-                    } else if first_told(&mut told, &day, kind_of(&line)) {
-                        console_log!("{line}")
                     }
                     keep(&recent, line);
                 }
-                Err(e) => console_error!("a laye event did not serialize: {e}"),
+                Err(e) => {
+                    if lines.room(hour) {
+                        console_error!("a laye event did not serialize: {e}")
+                    }
+                }
             }
         }
         futures_timer::Delay::new(Duration::from_millis(200)).await;
@@ -390,16 +382,13 @@ mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    // "i dont want to hear about banale normal operational things after 3x times"
-    // "per day"
+    // "over an hour i cant believe we need more than x loglines"
     #[wasm_bindgen_test]
-    fn each_kind_of_event_is_told_3_times_a_day_then_not() {
-        assert_eq!(kind_of(r#"{"PeerUp":{"peer":"12D3","addrs":[]}}"#), "PeerUp");
-        assert_eq!(kind_of(r#"{"Listening":{"addr":"/dns4/c"}}"#), "Listening");
-        let mut told = std::collections::HashMap::new();
-        let up: Vec<bool> = (0..4).map(|_| first_told(&mut told, "2026-12-08", "PeerUp".into())).collect();
-        assert_eq!(up, [true, true, true, false]);
-        assert!(first_told(&mut told, "2026-12-08", "PeerDown".into()), "another kind is told on its own");
-        assert!(first_told(&mut told, "2026-12-09", "PeerUp".into()), "a new day is told again");
+    fn no_more_lines_an_hour_than_10k_a_day_allows() {
+        let mut lines = Lines::default();
+        let room: Vec<bool> = (0..=LINES_AN_HOUR).map(|_| lines.room(7)).collect();
+        assert_eq!(room.iter().filter(|r| **r).count() as u32, LINES_AN_HOUR);
+        assert!(!room[LINES_AN_HOUR as usize]);
+        assert!(lines.room(8), "a new hour has room again");
     }
 }

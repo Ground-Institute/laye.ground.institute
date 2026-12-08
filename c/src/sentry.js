@@ -12,7 +12,7 @@ import { from } from "sacred-error";
 import { durableObject, shown, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, NotHeld, Told, askedOfC, cAnswered, events, handedOn, handedOnByC, kindOf, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, NotHeld, askedOfC, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -148,19 +148,11 @@ export const Peer = durableObject(reporting, HeldPeer);
 // 「[Opus 5.5] What C answered it holds nothing of, for this isolate (src/front.js NotHeld).」
 const notHeld = new NotHeld();
 
-// "i dont want to hear about banale normal operational things after 3x times"
-// "per day"
-// 「[Opus 5.5] Each kind of request C answers is a line the first 3 times a day (src/front.js Told);」
-// 「[Opus 5.5] what C fails at, from 500, every time.」
-const told = new Told();
-
 export default worker(reporting, {
   async fetch(request, env) {
-    const answered = await answer(request, env);
-    const kind = kindOf(new URL(request.url), request.method, answered.status);
-    if (answered.status >= 500) console.error(kind);
-    else if (told.first(kind)) console.log(kind);
-    return answered;
+    // "stop writing loglines for banale things"
+    // 「[Opus 5.5] No line from here: what C fails at reaches the node, and Sentry, whole.」
+    return answer(request, env);
   },
 });
 
