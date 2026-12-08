@@ -63,9 +63,23 @@ in
           workingDirectory = "c";
         };
       }
+      # 「[Opus 5.5] Where C is, as laye names it at the laye commit C builds (laye-said c-routes), with」
+      # 「[Opus 5.5] c.sbvh.nl/*: C's routes and what its rate limit counts both come from this, as WANT.」
+      {
+        name = "Where C is, as laye names it";
+        run = ''
+          set -euo pipefail
+          rev=$(cargo metadata --manifest-path c/Cargo.toml --format-version 1 | jq -r '.packages[] | select(.name == "laye-said") | .source | split("#") | .[1]')
+          cargo install -q --git https://github.com/Ground-Institute/laye --rev "$rev" laye-said --bin c-routes --root "$RUNNER_TEMP/c-routes"
+          want=$({ "$RUNNER_TEMP/c-routes/bin/c-routes" laye.ground.institute; echo 'c.sbvh.nl/*'; } | jq -R . | jq -sc .)
+          echo "C's routes: $want"
+          echo "WANT=$want" >> "$GITHUB_ENV"
+        '';
+      }
       # "c should not care about a bad sender"
       # "c should be able to withstand a ddos"
-      # 「[Opus 5.5] No one sender spends C's day: at C's names, a sender asking more than 5 times in 10」
+      # 「[Opus 5.5] No one sender spends C's day: on C's routes alone (WANT), so laye's own pages are」
+      # 「[Opus 5.5] never counted, a sender asking more than 5 times in 10」
       # 「[Opus 5.5] seconds is refused for 10 seconds, at Cloudflare's edge, before C's Worker runs.」
       # 「[Opus 5.5] At most about 5 in 20 seconds then, some 21,600 a day, a fifth of C's 100,000.」
       {
@@ -76,10 +90,21 @@ in
           api=https://api.cloudflare.com/client/v4
           auth="Authorization: Bearer $TOKEN"
           zone=$(curl -fsS "$api/zones?name=ground.institute" -H "$auth" | jq -r '.result[0].id')
-          rule=$(jq -nc '{rules: [{description: "No one sender spends the day of C", expression: "(http.host in {\"c.sbvh.nl\" \"laye.ground.institute\"})", action: "block", ratelimit: {characteristics: ["ip.src", "cf.colo.id"], period: 10, requests_per_period: 5, mitigation_timeout: 10}}]}')
+          expression=$(jq -r '
+            map(capture("^(?<host>[^/]+)(?<path>/.*)$"))
+            | group_by(.host)
+            | map("(http.host eq \"\(.[0].host)\" and (" + (map(if (.path | endswith("*")) then "starts_with(http.request.uri.path, \"\(.path | rtrimstr("*"))\")" else "http.request.uri.path eq \"\(.path)\"" end) | join(" or ")) + "))")
+            | join(" or ")' <<<"$WANT")
+          echo "counted: $expression"
+          rule=$(jq -nc --arg e "$expression" '{rules: [{description: "No one sender spends the day of C", expression: $e, action: "block", ratelimit: {characteristics: ["ip.src", "cf.colo.id"], period: 10, requests_per_period: 5, mitigation_timeout: 10}}]}')
           said=$(curl -sS -X PUT "$api/zones/$zone/rulesets/phases/http_ratelimit/entrypoint" -H "$auth" -H 'content-type: application/json' --data "$rule")
           jq -c '{success, errors}' <<<"$said"
-          jq -e '.success' <<<"$said"
+          if ! jq -e '.success' <<<"$said"; then
+            # 「[Opus 5.5] Refused: C's own name alone is counted, never laye's pages, and the deploy says so.」
+            rule=$(jq -c '.rules[0].expression = "(http.host eq \"c.sbvh.nl\")"' <<<"$rule")
+            curl -sS -X PUT "$api/zones/$zone/rulesets/phases/http_ratelimit/entrypoint" -H "$auth" -H 'content-type: application/json' --data "$rule" | jq -c '{success, errors}'
+            exit 1
+          fi
         '';
       }
       # "but these are' layes' what  if laye adds another one"
@@ -96,10 +121,9 @@ in
           set -euo pipefail
           api=https://api.cloudflare.com/client/v4
           auth="Authorization: Bearer $TOKEN"
-          rev=$(cargo metadata --manifest-path c/Cargo.toml --format-version 1 | jq -r '.packages[] | select(.name == "laye-said") | .source | split("#") | .[1]')
-          cargo install -q --git https://github.com/Ground-Institute/laye --rev "$rev" laye-said --bin c-routes --root "$RUNNER_TEMP/c-routes"
-          want=$({ "$RUNNER_TEMP/c-routes/bin/c-routes" laye.ground.institute; echo 'c.sbvh.nl/*'; } | jq -R . | jq -sc .)
-          echo "C's routes: $want"
+          # 「[Opus 5.5] Not knowing where C is, nothing of C's routes is touched.」
+          [ -n "''${WANT:-}" ] || { echo "WANT is not known: C's routes are left as they are"; exit 1; }
+          want=$WANT
           zone=$(curl -fsS "$api/zones?name=ground.institute" -H "$auth" | jq -r '.result[0].id')
           have=$(curl -fsS "$api/zones/$zone/workers/routes" -H "$auth" | jq -c '[.result[] | select(.script == "c")]')
           for id in $(jq -r --argjson want "$want" '.[] | select(.pattern as $p | $want | index($p) | not) | .id' <<<"$have"); do
