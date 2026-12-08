@@ -20,9 +20,6 @@ export function handedOn(url, laye) {
 // 「[Opus 5.5] (src/said.rs). What C answers with HANDS_ON goes on as it came.」
 export const HANDS_ON = "x-c-hands-on";
 
-// 「[Opus 5.5] What a person does with what waits for an agent.」
-const ACTS = ["release", "hold", "later", "cancel", "edit"];
-
 // 「[Opus 5.5] While what waits on a person is kept both at C and at the laye behind it,」
 // 「[Opus 5.5] the person is shown both: C's and that laye's, each answered whole.」
 export function merged(atC, behind) {
@@ -62,36 +59,6 @@ export function events(said) {
     out.push(data);
   }
   return { events: out, rest };
-}
-
-export function askedOfC(url, method) {
-  const path = url.pathname;
-  // "ok, i agree with the plan"
-  // 「[Opus 5.5] A session admitted, and the name it takes, are C's to keep too.」
-  if (method === "POST" && (path === "/auth/admit" || path === "/i/name" || path === "/laye/kept/import" || path === "/laye/kept/export")) {
-    return true;
-  }
-  // 「[Opus 5.5] What waits on a person, and their press on it: C's for what C keeps.」
-  if (method === "GET" && path === "/laye/collected") return true;
-  if (method === "POST") {
-    const at = path.startsWith("/api/") ? path.slice("/api".length) : path;
-    if (at.startsWith("/laye/collected/")) {
-      const act = at.slice("/laye/collected/".length);
-      if (act === "act" || ACTS.includes(act)) return true;
-    }
-  }
-  if (path.startsWith("/a2a/")) {
-    const [name, ...rest] = path.slice("/a2a/".length).split("/");
-    if (!name || name.includes(".")) return false;
-    const tail = rest.join("/");
-    if (method === "POST" && tail === "message:send") return true;
-    return method === "GET" && rest[0] === "tasks" && rest.length === 2 && !!rest[1];
-  }
-  if (method === "GET" && path.startsWith("/am/statusline/")) {
-    const id = path.slice("/am/statusline/".length);
-    return !!id && !id.includes("/");
-  }
-  return false;
 }
 
 // "how are we treating error's ? is any of it in line with the recent sacred-error work ?"
@@ -151,5 +118,44 @@ export class NotHeld {
   add(href) {
     if (this.seen.size >= MOST_REMEMBERED) this.seen.clear();
     this.seen.set(href, this.now());
+  }
+}
+
+// "c should not care about a bad sender"
+// 「[Opus 5.5] What C answered a GET of a statusline item or a Task is kept for KEPT_FOR, by what was」
+// 「[Opus 5.5] asked and who asked it: asked again within it, the same answer is given without」
+// 「[Opus 5.5] waking C's Durable Object, so the same ask over and over is one ask of it.」
+export const KEPT_FOR = 5_000;
+
+export function keeps(url, method) {
+  return method === "GET" && url.pathname !== "/laye/collected" && url.pathname !== WATCH;
+}
+
+export class Kept {
+  constructor(now = Date.now) {
+    this.now = now;
+    this.answers = new Map();
+  }
+
+  static key(request) {
+    return `${request.url}\n${request.headers.get("Authorization") || ""}`;
+  }
+
+  get(key) {
+    const kept = this.answers.get(key);
+    if (kept === undefined) return null;
+    if (this.now() - kept.at >= KEPT_FOR) {
+      this.answers.delete(key);
+      return null;
+    }
+    return new Response(kept.body, { status: kept.status, headers: kept.headers });
+  }
+
+  async keep(key, answered) {
+    const body = await answered.arrayBuffer();
+    if (this.answers.size >= MOST_REMEMBERED) this.answers.clear();
+    const kept = { at: this.now(), status: answered.status, headers: [...answered.headers], body };
+    this.answers.set(key, kept);
+    return new Response(body, { status: kept.status, headers: kept.headers });
   }
 }

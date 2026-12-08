@@ -63,19 +63,59 @@ in
           workingDirectory = "c";
         };
       }
-      # "C being up matters"
-      # 「[Opus 5.5] When C has used its requests for the day, laye's name goes to the laye behind」
-      # 「[Opus 5.5] C rather than to an error. wrangler.jsonc cannot say so, and every deploy sets the」
-      # 「[Opus 5.5] route back, so it is set again here, and the deploy fails if it is not.」
+      # "c should not care about a bad sender"
+      # "c should be able to withstand a ddos"
+      # 「[Opus 5.5] No one sender spends C's day: at C's names, a sender asking more than 5 times in 10」
+      # 「[Opus 5.5] seconds is refused for 10 seconds, at Cloudflare's edge, before C's Worker runs.」
+      # 「[Opus 5.5] At most about 5 in 20 seconds then, some 21,600 a day, a fifth of C's 100,000.」
       {
-        name = "laye's name fails open to the laye behind C";
+        name = "No one sender spends C's day";
         env.TOKEN = "\${{ secrets.CLOUDFLARE_API_TOKEN }}";
         run = ''
+          set -euo pipefail
           api=https://api.cloudflare.com/client/v4
-          zone=$(curl -fsS "$api/zones?name=ground.institute" -H "Authorization: Bearer $TOKEN" | jq -r '.result[0].id')
-          route=$(curl -fsS "$api/zones/$zone/workers/routes" -H "Authorization: Bearer $TOKEN" | jq -r '.result[] | select(.pattern == "laye.ground.institute/*") | .id')
-          curl -fsS -X PUT "$api/zones/$zone/workers/routes/$route" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-            --data '{"pattern":"laye.ground.institute/*","script":"c","request_limit_fail_open":true}' | jq -e '.result.request_limit_fail_open'
+          auth="Authorization: Bearer $TOKEN"
+          zone=$(curl -fsS "$api/zones?name=ground.institute" -H "$auth" | jq -r '.result[0].id')
+          rule=$(jq -nc '{rules: [{description: "No one sender spends the day of C", expression: "(http.host in {\"c.sbvh.nl\" \"laye.ground.institute\"})", action: "block", ratelimit: {characteristics: ["ip.src", "cf.colo.id"], period: 10, requests_per_period: 5, mitigation_timeout: 10}}]}')
+          said=$(curl -sS -X PUT "$api/zones/$zone/rulesets/phases/http_ratelimit/entrypoint" -H "$auth" -H 'content-type: application/json' --data "$rule")
+          jq -c '{success, errors}' <<<"$said"
+          jq -e '.success' <<<"$said"
+        '';
+      }
+      # "but these are' layes' what  if laye adds another one"
+      # 「[Opus 5.5] C's routes are c.sbvh.nl/* and, at laye's name, what laye names C's (laye-said」
+      # 「[Opus 5.5] c-routes, at the laye commit C builds), and nothing else. Each fails open: when C has」
+      # 「[Opus 5.5] used its requests for the day, the request goes where its record points rather than」
+      # 「[Opus 5.5] to an error. wrangler.jsonc cannot say so, so it is set here; the deploy fails if not.」
+      {
+        name = "C's routes are what laye names C's, and each fails open";
+        # 「[Opus 5.5] Whatever the step before said: C's routes are never left as a deploy left them.」
+        "if" = "!cancelled()";
+        env.TOKEN = "\${{ secrets.CLOUDFLARE_API_TOKEN }}";
+        run = ''
+          set -euo pipefail
+          api=https://api.cloudflare.com/client/v4
+          auth="Authorization: Bearer $TOKEN"
+          rev=$(cargo metadata --manifest-path c/Cargo.toml --format-version 1 | jq -r '.packages[] | select(.name == "laye-said") | .source | split("#") | .[1]')
+          cargo install -q --git https://github.com/Ground-Institute/laye --rev "$rev" laye-said --bin c-routes --root "$RUNNER_TEMP/c-routes"
+          want=$({ "$RUNNER_TEMP/c-routes/bin/c-routes" laye.ground.institute; echo 'c.sbvh.nl/*'; } | jq -R . | jq -sc .)
+          echo "C's routes: $want"
+          zone=$(curl -fsS "$api/zones?name=ground.institute" -H "$auth" | jq -r '.result[0].id')
+          have=$(curl -fsS "$api/zones/$zone/workers/routes" -H "$auth" | jq -c '[.result[] | select(.script == "c")]')
+          for id in $(jq -r --argjson want "$want" '.[] | select(.pattern as $p | $want | index($p) | not) | .id' <<<"$have"); do
+            curl -fsS -X DELETE "$api/zones/$zone/workers/routes/$id" -H "$auth" >/dev/null
+          done
+          for pattern in $(jq -r '.[]' <<<"$want"); do
+            body=$(jq -nc --arg p "$pattern" '{pattern: $p, script: "c", request_limit_fail_open: true}')
+            id=$(jq -r --arg p "$pattern" '.[] | select(.pattern == $p) | .id' <<<"$have")
+            if [ -n "$id" ]; then
+              curl -fsS -X PUT "$api/zones/$zone/workers/routes/$id" -H "$auth" -H 'content-type: application/json' --data "$body" >/dev/null
+            else
+              curl -fsS -X POST "$api/zones/$zone/workers/routes" -H "$auth" -H 'content-type: application/json' --data "$body" >/dev/null
+            fi
+          done
+          curl -fsS "$api/zones/$zone/workers/routes" -H "$auth" \
+            | jq -e --argjson want "$want" '[.result[] | select(.script == "c")] | (map(.pattern) | sort) == ($want | sort) and all(.request_limit_fail_open)'
         '';
       }
     ];

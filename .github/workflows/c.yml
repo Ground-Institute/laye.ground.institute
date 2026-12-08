@@ -75,8 +75,16 @@
           "env": {
             "TOKEN": "${{ secrets.CLOUDFLARE_API_TOKEN }}"
           },
-          "name": "laye's name fails open to the laye behind C",
-          "run": "api=https://api.cloudflare.com/client/v4\nzone=$(curl -fsS \"$api/zones?name=ground.institute\" -H \"Authorization: Bearer $TOKEN\" | jq -r '.result[0].id')\nroute=$(curl -fsS \"$api/zones/$zone/workers/routes\" -H \"Authorization: Bearer $TOKEN\" | jq -r '.result[] | select(.pattern == \"laye.ground.institute/*\") | .id')\ncurl -fsS -X PUT \"$api/zones/$zone/workers/routes/$route\" -H \"Authorization: Bearer $TOKEN\" -H 'content-type: application/json' \\\n  --data '{\"pattern\":\"laye.ground.institute/*\",\"script\":\"c\",\"request_limit_fail_open\":true}' | jq -e '.result.request_limit_fail_open'\n"
+          "name": "No one sender spends C's day",
+          "run": "set -euo pipefail\napi=https://api.cloudflare.com/client/v4\nauth=\"Authorization: Bearer $TOKEN\"\nzone=$(curl -fsS \"$api/zones?name=ground.institute\" -H \"$auth\" | jq -r '.result[0].id')\nrule=$(jq -nc '{rules: [{description: \"No one sender spends the day of C\", expression: \"(http.host in {\\\"c.sbvh.nl\\\" \\\"laye.ground.institute\\\"})\", action: \"block\", ratelimit: {characteristics: [\"ip.src\", \"cf.colo.id\"], period: 10, requests_per_period: 5, mitigation_timeout: 10}}]}')\nsaid=$(curl -sS -X PUT \"$api/zones/$zone/rulesets/phases/http_ratelimit/entrypoint\" -H \"$auth\" -H 'content-type: application/json' --data \"$rule\")\njq -c '{success, errors}' <<<\"$said\"\njq -e '.success' <<<\"$said\"\n"
+        },
+        {
+          "env": {
+            "TOKEN": "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+          },
+          "if": "!cancelled()",
+          "name": "C's routes are what laye names C's, and each fails open",
+          "run": "set -euo pipefail\napi=https://api.cloudflare.com/client/v4\nauth=\"Authorization: Bearer $TOKEN\"\nrev=$(cargo metadata --manifest-path c/Cargo.toml --format-version 1 | jq -r '.packages[] | select(.name == \"laye-said\") | .source | split(\"#\") | .[1]')\ncargo install -q --git https://github.com/Ground-Institute/laye --rev \"$rev\" laye-said --bin c-routes --root \"$RUNNER_TEMP/c-routes\"\nwant=$({ \"$RUNNER_TEMP/c-routes/bin/c-routes\" laye.ground.institute; echo 'c.sbvh.nl/*'; } | jq -R . | jq -sc .)\necho \"C's routes: $want\"\nzone=$(curl -fsS \"$api/zones?name=ground.institute\" -H \"$auth\" | jq -r '.result[0].id')\nhave=$(curl -fsS \"$api/zones/$zone/workers/routes\" -H \"$auth\" | jq -c '[.result[] | select(.script == \"c\")]')\nfor id in $(jq -r --argjson want \"$want\" '.[] | select(.pattern as $p | $want | index($p) | not) | .id' <<<\"$have\"); do\n  curl -fsS -X DELETE \"$api/zones/$zone/workers/routes/$id\" -H \"$auth\" >/dev/null\ndone\nfor pattern in $(jq -r '.[]' <<<\"$want\"); do\n  body=$(jq -nc --arg p \"$pattern\" '{pattern: $p, script: \"c\", request_limit_fail_open: true}')\n  id=$(jq -r --arg p \"$pattern\" '.[] | select(.pattern == $p) | .id' <<<\"$have\")\n  if [ -n \"$id\" ]; then\n    curl -fsS -X PUT \"$api/zones/$zone/workers/routes/$id\" -H \"$auth\" -H 'content-type: application/json' --data \"$body\" >/dev/null\n  else\n    curl -fsS -X POST \"$api/zones/$zone/workers/routes\" -H \"$auth\" -H 'content-type: application/json' --data \"$body\" >/dev/null\n  fi\ndone\ncurl -fsS \"$api/zones/$zone/workers/routes\" -H \"$auth\" \\\n  | jq -e --argjson want \"$want\" '[.result[] | select(.script == \"c\")] | (map(.pattern) | sort) == ($want | sort) and all(.request_limit_fail_open)'\n"
         }
       ]
     }

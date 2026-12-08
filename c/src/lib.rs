@@ -26,6 +26,19 @@ const HANDS_ON: &str = "x-c-hands-on";
 
 const IDENTIFY: &str = "/laye/1.0.0";
 
+// "but these are' layes' what  if laye adds another one"
+/// 「[Opus 5.5] What at laye's name is C's, as laye names it once (laye-said at_c), for the」
+/// 「[Opus 5.5] Worker's door (src/sentry.js). worker-build hands JavaScript classes, so a class.」
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub struct AtC;
+
+#[wasm_bindgen::prelude::wasm_bindgen]
+impl AtC {
+    pub fn at_c(method: &str, path: &str) -> bool {
+        laye_said::at_c::at_c(method, path)
+    }
+}
+
 // 「[Opus 5.5] The Worker in front of Peer is src/sentry.js, so Sentry wraps a
 // plain handler.」
 
@@ -390,5 +403,13 @@ mod tests {
         assert_eq!(room.iter().filter(|r| **r).count() as u32, LINES_AN_HOUR);
         assert!(!room[LINES_AN_HOUR as usize]);
         assert!(lines.room(8), "a new hour has room again");
+    }
+
+    // "but these are' layes' what  if laye adds another one"
+    #[wasm_bindgen_test]
+    fn the_door_is_what_laye_names() {
+        assert!(AtC::at_c("POST", "/a2a/Slate/message:send"));
+        assert!(AtC::at_c("POST", "/laye/kept/import"));
+        assert!(!AtC::at_c("GET", "/laye/me"));
     }
 }

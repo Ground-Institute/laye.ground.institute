@@ -11,8 +11,10 @@
 import { from } from "sacred-error";
 import { durableObject, shown, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
-import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, NotHeld, askedOfC, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+// "but these are' layes' what  if laye adds another one"
+// 「[Opus 5.5] What at laye's name is C's, as laye names it once (laye-said at_c, src/lib.rs AtC).」
+import { AtC, Peer as RustPeer } from "../build/index.js";
+import { HANDS_ON, WATCH, Kept, NotHeld, keeps, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -148,6 +150,9 @@ export const Peer = durableObject(reporting, HeldPeer);
 // 「[Opus 5.5] What C answered it holds nothing of, for this isolate (src/front.js NotHeld).」
 const notHeld = new NotHeld();
 
+// 「[Opus 5.5] What C answered the same ask, for this isolate (src/front.js Kept).」
+const kept = new Kept();
+
 export default worker(reporting, {
   async fetch(request, env) {
     // "stop writing loglines for banale things"
@@ -166,20 +171,26 @@ async function answer(request, env) {
     if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
     // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
     if (rowAsJson(url, request.method)) {
+      const key = Kept.key(request);
+      const given = kept.get(key);
+      if (given) return given;
       const asIt = request.clone();
       const atC = await peer.fetch(request);
       const behind = await fetch(asIt);
       if (!atC.ok || atC.headers.has(HANDS_ON)) return behind;
       const fromBehind = behind.ok ? await behind.json().catch(() => null) : null;
-      return Response.json(onTheRow(fromBehind, await atC.json()));
+      return kept.keep(key, Response.json(onTheRow(fromBehind, await atC.json())));
     }
     // "so comms stay online, even when working on a QNTX heavily"
     // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
     // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」
-    if (askedOfC(url, request.method)) {
+    if (AtC.at_c(request.method, url.pathname)) {
       const asIt = request.clone();
       const once = remembersNotHeld(url, request.method);
       if (once && notHeld.has(url.href)) return fetch(handedOnByC(asIt));
+      const key = Kept.key(request);
+      const given = keeps(url, request.method) ? kept.get(key) : null;
+      if (given) return given;
       const answered = await peer.fetch(request);
       // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
       if (request.method === "GET" && url.pathname === "/laye/collected") {
@@ -189,7 +200,7 @@ async function answer(request, env) {
         if (!behind.ok) return answered;
         return Response.json(merged(await answered.json(), await behind.json()));
       }
-      if (cAnswered(answered)) return answered;
+      if (cAnswered(answered)) return keeps(url, request.method) ? kept.keep(key, answered) : answered;
       if (once && answered.headers.has(HANDS_ON)) notHeld.add(url.href);
       return fetch(handedOnByC(asIt));
     }
@@ -199,5 +210,12 @@ async function answer(request, env) {
     const said = await (await peer.fetch("https://c/peer")).json();
     return Response.json({ c: "up", peer: said });
   }
-  return peer.fetch(request);
+  // "c should not care about a bad sender"
+  // 「[Opus 5.5] At C's own name too, the same ask is one ask of C's Durable Object.」
+  if (!keeps(url, request.method) || !AtC.at_c(request.method, url.pathname)) return peer.fetch(request);
+  const key = Kept.key(request);
+  const given = kept.get(key);
+  if (given) return given;
+  const answered = await peer.fetch(request);
+  return answered.status < 500 ? kept.keep(key, answered) : answered;
 }
