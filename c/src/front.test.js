@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
+import { HANDS_ON, NOT_HELD_FOR, NotHeld, Told, askedOfC, cAnswered, events, handedOn, handedOnByC, kindOf, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -106,4 +106,59 @@ test("C down is no answer: what C failed at, the laye behind C is asked", () => 
   assert.equal(cAnswered(new Response("{}", { status: 503 })), false);
   assert.equal(cAnswered(new Response("{}", { status: 500 })), false);
   assert.equal(cAnswered(new Response("", { status: 404, headers: { [HANDS_ON]: "1" } })), false);
+});
+
+// "a bad sender should not be able to echaust the free tier,"
+// "C being up matters"
+// "like, duh, those will occur, many many many times over, and C should not care about bad senders, "
+// "period."
+// "nto the clients responsibility to play nice"
+test("what C handed on says so, whole, so the laye behind C does not ask C again", async () => {
+  const asked = new Request("https://laye.ground.institute/am/statusline/n-1", {
+    method: "POST",
+    headers: { Authorization: "Signed x" },
+    body: "said",
+  });
+  const on = handedOnByC(asked);
+  assert.equal(on.headers.get(HANDS_ON), "1");
+  assert.equal(on.headers.get("Authorization"), "Signed x");
+  assert.equal(on.url, asked.url);
+  assert.equal(await on.text(), "said");
+});
+
+// "a bad sender should not be able to echaust the free tier,"
+// "C being up matters"
+test("a GET C holds nothing of is not asked of C again for a while, and then is", () => {
+  let now = 0;
+  const notHeld = new NotHeld(() => now);
+  const href = "https://laye.ground.institute/am/statusline/n-1";
+  assert.equal(notHeld.has(href), false);
+  notHeld.add(href);
+  now = NOT_HELD_FOR - 1;
+  assert.equal(notHeld.has(href), true);
+  assert.equal(notHeld.has("https://laye.ground.institute/am/statusline/n-2"), false);
+  now = NOT_HELD_FOR;
+  assert.equal(notHeld.has(href), false, "C is asked again once the while is over");
+  const laye = (path) => at(`https://laye.ground.institute${path}`);
+  assert.equal(remembersNotHeld(laye("/am/statusline/n-1"), "GET"), true);
+  assert.equal(remembersNotHeld(laye("/a2a/Slate/tasks/01a1"), "GET"), true);
+  assert.equal(remembersNotHeld(laye("/a2a/Slate/message:send"), "POST"), false, "what is said is always C's to take");
+  assert.equal(remembersNotHeld(laye("/laye/collected"), "GET"), false, "what waits is shown whole");
+});
+
+// "i dont want to hear about banale normal operational things after 3x times"
+// "per day"
+test("each kind of thing is told 3 times a day, then not", () => {
+  let now = Date.parse("2026-12-08T23:59:00Z");
+  const told = new Told(() => now);
+  const a = kindOf(at("https://laye.ground.institute/am/statusline/l2c5ce3bc4bd492"), "GET", 200);
+  const b = kindOf(at("https://laye.ground.institute/am/statusline/l6eb2f8015ced00"), "GET", 200);
+  assert.equal(a, "GET laye.ground.institute/am/statusline/:id 200");
+  assert.equal(a, b, "another id is the same kind");
+  assert.deepEqual([told.first(a), told.first(b), told.first(a), told.first(b)], [true, true, true, false]);
+  now = Date.parse("2026-12-09T00:00:00Z");
+  assert.equal(told.first(a), true, "a new day is told again");
+  assert.equal(told.first(kindOf(at("https://c.sbvh.nl/am/statusline/n-1"), "GET", 404)), true, "another name or status is another kind");
+  assert.equal(kindOf(at("https://laye.ground.institute/a2a/Vision/tasks/bdbe"), "GET", 404), "GET laye.ground.institute/a2a/:name/tasks/:id 404");
+  assert.equal(kindOf(at("https://laye.ground.institute/a2a/Vision/message:send"), "POST", 200), "POST laye.ground.institute/a2a/:name/message:send 200");
 });

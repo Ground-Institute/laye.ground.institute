@@ -12,7 +12,7 @@ import { from } from "sacred-error";
 import { durableObject, shown, worker } from "sacred-error/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, NotHeld, Told, askedOfC, cAnswered, events, handedOn, handedOnByC, kindOf, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -145,47 +145,67 @@ async function watched(request, peer) {
 
 export const Peer = durableObject(reporting, HeldPeer);
 
+// 「[Opus 5.5] What C answered it holds nothing of, for this isolate (src/front.js NotHeld).」
+const notHeld = new NotHeld();
+
+// "i dont want to hear about banale normal operational things after 3x times"
+// "per day"
+// 「[Opus 5.5] Each kind of request C answers is a line the first 3 times a day (src/front.js Told);」
+// 「[Opus 5.5] what C fails at, from 500, every time.」
+const told = new Told();
+
 export default worker(reporting, {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    // "ok, so i want C to be the one"
-    // 「[Fable 5.2] At laye's own name C stands in front: what it does not answer itself」
-    // 「[Fable 5.2] goes on, as it came, to the laye that name's record points at.」
-    const peer = env.PEER.get(env.PEER.idFromName("c"));
-    if (handedOn(url, env.LAYE)) {
-      if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
-      // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
-      if (rowAsJson(url, request.method)) {
-        const asIt = request.clone();
-        const atC = await peer.fetch(request);
-        const behind = await fetch(asIt);
-        if (!atC.ok || atC.headers.has(HANDS_ON)) return behind;
-        const fromBehind = behind.ok ? await behind.json().catch(() => null) : null;
-        return Response.json(onTheRow(fromBehind, await atC.json()));
-      }
-      // "so comms stay online, even when working on a QNTX heavily"
-      // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
-      // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」
-      if (askedOfC(url, request.method)) {
-        const asIt = request.clone();
-        const answered = await peer.fetch(request);
-        // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
-        if (request.method === "GET" && url.pathname === "/laye/collected") {
-          const behind = await fetch(asIt);
-          // 「[Opus 5.5] C not answering is no reason to show the person less than they saw before.」
-          if (!answered.ok) return behind;
-          if (!behind.ok) return answered;
-          return Response.json(merged(await answered.json(), await behind.json()));
-        }
-        if (cAnswered(answered)) return answered;
-        return fetch(asIt);
-      }
-      return fetch(request);
-    }
-    if (url.pathname === "/health") {
-      const said = await (await peer.fetch("https://c/peer")).json();
-      return Response.json({ c: "up", peer: said });
-    }
-    return peer.fetch(request);
+    const answered = await answer(request, env);
+    const kind = kindOf(new URL(request.url), request.method, answered.status);
+    if (answered.status >= 500) console.error(kind);
+    else if (told.first(kind)) console.log(kind);
+    return answered;
   },
 });
+
+async function answer(request, env) {
+  const url = new URL(request.url);
+  // "ok, so i want C to be the one"
+  // 「[Fable 5.2] At laye's own name C stands in front: what it does not answer itself」
+  // 「[Fable 5.2] goes on, as it came, to the laye that name's record points at.」
+  const peer = env.PEER.get(env.PEER.idFromName("c"));
+  if (handedOn(url, env.LAYE)) {
+    if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
+    // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
+    if (rowAsJson(url, request.method)) {
+      const asIt = request.clone();
+      const atC = await peer.fetch(request);
+      const behind = await fetch(asIt);
+      if (!atC.ok || atC.headers.has(HANDS_ON)) return behind;
+      const fromBehind = behind.ok ? await behind.json().catch(() => null) : null;
+      return Response.json(onTheRow(fromBehind, await atC.json()));
+    }
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] What is said to a name is C's to answer first; what C does not」
+    // 「[Opus 5.5] hold goes on as it came, its body read once by C and once there.」
+    if (askedOfC(url, request.method)) {
+      const asIt = request.clone();
+      const once = remembersNotHeld(url, request.method);
+      if (once && notHeld.has(url.href)) return fetch(handedOnByC(asIt));
+      const answered = await peer.fetch(request);
+      // 「[Opus 5.5] What waits on a person is shown whole: C's and the laye behind C's.」
+      if (request.method === "GET" && url.pathname === "/laye/collected") {
+        const behind = await fetch(asIt);
+        // 「[Opus 5.5] C not answering is no reason to show the person less than they saw before.」
+        if (!answered.ok) return behind;
+        if (!behind.ok) return answered;
+        return Response.json(merged(await answered.json(), await behind.json()));
+      }
+      if (cAnswered(answered)) return answered;
+      if (once && answered.headers.has(HANDS_ON)) notHeld.add(url.href);
+      return fetch(handedOnByC(asIt));
+    }
+    return fetch(request);
+  }
+  if (url.pathname === "/health") {
+    const said = await (await peer.fetch("https://c/peer")).json();
+    return Response.json({ c: "up", peer: said });
+  }
+  return peer.fetch(request);
+}

@@ -51,5 +51,7 @@
     // 「[Opus 5.5] /.well-known/oauth-authorization-server names it, until signing in is C's.」
     "SESSIONS_FROM": "did:key:z6MkuKhXTDsiRjn13aiv3QZR5XBJvKJn8B2sG8Cq6sADdCj9"
   },
-  "observability": { "enabled": true }
+  // 「[Opus 5.5] No line per request: what C fails at reaches the node, and Sentry when the」
+  // 「[Opus 5.5] node does not take it (src/sentry.js). C's own lines are what went wrong.」
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }
