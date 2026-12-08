@@ -14,7 +14,7 @@ import { DurableObject } from "cloudflare:workers";
 // "but these are' layes' what  if laye adds another one"
 // 「[Opus 5.5] What at laye's name is C's, as laye names it once (laye-said at_c, src/lib.rs AtC).」
 import { AtC, Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, Kept, NotHeld, keeps, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, Kept, NotHeld, keeps, whoAsks, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -153,6 +153,9 @@ const notHeld = new NotHeld();
 // 「[Opus 5.5] What C answered the same ask, for this isolate (src/front.js Kept).」
 const kept = new Kept();
 
+// 「[Opus 5.5] Who signed an ask, by the origins C's Durable Object takes signatures for.」
+const signerOf = (env) => (authorization) => AtC.signer(authorization, env.LAYE, env.SIGNED_AT_TOO || "") ?? null;
+
 export default worker(reporting, {
   async fetch(request, env) {
     // "stop writing loglines for banale things"
@@ -171,7 +174,7 @@ async function answer(request, env) {
     if (request.method === "GET" && url.pathname === WATCH) return watched(request, peer);
     // 「[Opus 5.5] The row a session reads its news off: the laye behind C's, with C's.」
     if (rowAsJson(url, request.method)) {
-      const key = Kept.key(request);
+      const key = Kept.key(request, whoAsks(request.headers.get("Authorization"), signerOf(env)));
       const given = kept.get(key);
       if (given) return given;
       const asIt = request.clone();
@@ -188,7 +191,7 @@ async function answer(request, env) {
       const asIt = request.clone();
       const once = remembersNotHeld(url, request.method);
       if (once && notHeld.has(url.href)) return fetch(handedOnByC(asIt));
-      const key = Kept.key(request);
+      const key = Kept.key(request, whoAsks(request.headers.get("Authorization"), signerOf(env)));
       const given = keeps(url, request.method) ? kept.get(key) : null;
       if (given) return given;
       const answered = await peer.fetch(request);
@@ -213,7 +216,7 @@ async function answer(request, env) {
   // "c should not care about a bad sender"
   // 「[Opus 5.5] At C's own name too, the same ask is one ask of C's Durable Object.」
   if (!keeps(url, request.method) || !AtC.at_c(request.method, url.pathname)) return peer.fetch(request);
-  const key = Kept.key(request);
+  const key = Kept.key(request, whoAsks(request.headers.get("Authorization"), signerOf(env)));
   const given = kept.get(key);
   if (given) return given;
   const answered = await peer.fetch(request);

@@ -37,6 +37,26 @@ impl AtC {
     pub fn at_c(method: &str, path: &str) -> bool {
         laye_said::at_c::at_c(method, path)
     }
+
+    // "c should not care about a bad sender"
+    /// 「[Opus 5.5] Who signed an ask, if its signature verifies as C's Durable Object verifies it,」
+    /// 「[Opus 5.5] so the Worker keeps C's answer by who asked (src/front.js whoAsks).」
+    pub fn signer(authorization: &str, laye: &str, too: &str) -> Option<String> {
+        let token = authorization.strip_prefix("Signed ")?.trim();
+        let now = (js_sys::Date::now() / 1000.0) as u64;
+        laye_said::jwt::signer(token, &signed_at(laye, too), now)
+            .ok()
+            .map(|claims| claims.iss)
+    }
+}
+
+/// 「[Opus 5.5] Where a signature is taken for: laye's name, and each a laye in front of a node」
+/// 「[Opus 5.5] asks C first by (SIGNED_AT_TOO), signed for it.」
+fn signed_at(laye: &str, too: &str) -> Vec<String> {
+    std::iter::once(laye)
+        .chain(too.split(',').map(str::trim).filter(|o| !o.is_empty()))
+        .map(|o| format!("https://{o}"))
+        .collect()
 }
 
 // 「[Opus 5.5] The Worker in front of Peer is src/sentry.js, so Sentry wraps a
@@ -124,17 +144,8 @@ impl Peer {
             None => return failure(500, said::made(500, "the peer is not held", "")),
         };
         let kept = kept::Kept(kept::InStorage(self.state.storage()));
-        let mut origins = vec![format!("https://{}", self.env.var("LAYE")?.to_string())];
-        // 「[Opus 5.5] A key's request a laye in front of a node asked C first of, signed for it.」
-        if let Ok(too) = self.env.var("SIGNED_AT_TOO") {
-            origins.extend(
-                too.to_string()
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|o| !o.is_empty())
-                    .map(|o| format!("https://{o}")),
-            );
-        }
+        let too = self.env.var("SIGNED_AT_TOO").map(|t| t.to_string()).unwrap_or_default();
+        let origins = signed_at(&self.env.var("LAYE")?.to_string(), &too);
         let now = (js_sys::Date::now() / 1000.0) as u64;
         let authorization = req.headers().get("Authorization")?;
         // "ok, i agree with the plan"
@@ -411,5 +422,36 @@ mod tests {
         assert!(AtC::at_c("POST", "/a2a/Slate/message:send"));
         assert!(AtC::at_c("POST", "/laye/kept/import"));
         assert!(!AtC::at_c("GET", "/laye/me"));
+    }
+
+    // "c should not care about a bad sender"
+    #[wasm_bindgen_test]
+    fn the_worker_keeps_by_who_signed_as_the_durable_object_reads_it() {
+        let key = laye_me::fresh();
+        let did = laye_me::didkey::encode(&key.public().try_into_ed25519().expect("ed25519").to_bytes());
+        let now = (js_sys::Date::now() / 1000.0) as u64;
+        let sign = |aud: &str| {
+            laye_said::jwt::sign(
+                &key,
+                &laye_said::jwt::Claims {
+                    iss: did.clone(),
+                    sub: did.clone(),
+                    aud: vec![aud.into()],
+                    exp: now + 30,
+                    jti: laye_said::jwt::fresh_jti(),
+                    ..Default::default()
+                },
+            )
+            .map(|t| format!("Signed {t}"))
+        };
+        let at_c = sign("https://c.sbvh.nl").expect("signed");
+        assert_eq!(AtC::signer(&at_c, "laye.ground.institute", "api.q.sbvh.nl,c.sbvh.nl"), Some(did.clone()));
+        let elsewhere = sign("https://elsewhere.example").expect("signed");
+        assert_eq!(AtC::signer(&elsewhere, "laye.ground.institute", "c.sbvh.nl"), None);
+        assert_eq!(AtC::signer("Bearer x", "laye.ground.institute", "c.sbvh.nl"), None);
+        assert_eq!(
+            signed_at("laye.ground.institute", " api.q.sbvh.nl, ,c.sbvh.nl"),
+            ["https://laye.ground.institute", "https://api.q.sbvh.nl", "https://c.sbvh.nl"]
+        );
     }
 }
