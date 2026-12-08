@@ -153,38 +153,3 @@ export class NotHeld {
     this.seen.set(href, this.now());
   }
 }
-
-// "i dont want to hear about banale normal operational things after 3x times"
-// "per day"
-// 「[Opus 5.5] Each kind of thing C does is a line the first TOLD times a day (UTC), then not;」
-// 「[Opus 5.5] what went wrong, from 500, is a line every time. Counted while this isolate lives.」
-export const TOLD = 3;
-
-export class Told {
-  constructor(now = Date.now) {
-    this.now = now;
-    this.day = "";
-    this.times = new Map();
-  }
-
-  first(kind) {
-    const day = new Date(this.now()).toISOString().slice(0, 10);
-    if (day !== this.day) {
-      this.day = day;
-      this.times.clear();
-    }
-    const times = (this.times.get(kind) || 0) + 1;
-    if (times === 1 && this.times.size >= MOST_REMEMBERED) this.times.clear();
-    this.times.set(kind, times);
-    return times <= TOLD;
-  }
-}
-
-// 「[Opus 5.5] A request's kind: its method, name, path with each id as :id, and its status.」
-export function kindOf(url, method, status) {
-  const path = url.pathname
-    .replace(/^\/am\/statusline\/[^/]+$/, "/am/statusline/:id")
-    .replace(/^\/a2a\/[^/]+\//, "/a2a/:name/")
-    .replace(/^\/a2a\/:name\/tasks\/[^/]+$/, "/a2a/:name/tasks/:id");
-  return `${method} ${url.hostname}${path} ${status}`;
-}

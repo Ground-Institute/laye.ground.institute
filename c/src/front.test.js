@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, NOT_HELD_FOR, NotHeld, Told, askedOfC, cAnswered, events, handedOn, handedOnByC, kindOf, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, NOT_HELD_FOR, NotHeld, askedOfC, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -146,19 +146,3 @@ test("a GET C holds nothing of is not asked of C again for a while, and then is"
   assert.equal(remembersNotHeld(laye("/laye/collected"), "GET"), false, "what waits is shown whole");
 });
 
-// "i dont want to hear about banale normal operational things after 3x times"
-// "per day"
-test("each kind of thing is told 3 times a day, then not", () => {
-  let now = Date.parse("2026-12-08T23:59:00Z");
-  const told = new Told(() => now);
-  const a = kindOf(at("https://laye.ground.institute/am/statusline/l2c5ce3bc4bd492"), "GET", 200);
-  const b = kindOf(at("https://laye.ground.institute/am/statusline/l6eb2f8015ced00"), "GET", 200);
-  assert.equal(a, "GET laye.ground.institute/am/statusline/:id 200");
-  assert.equal(a, b, "another id is the same kind");
-  assert.deepEqual([told.first(a), told.first(b), told.first(a), told.first(b)], [true, true, true, false]);
-  now = Date.parse("2026-12-09T00:00:00Z");
-  assert.equal(told.first(a), true, "a new day is told again");
-  assert.equal(told.first(kindOf(at("https://c.sbvh.nl/am/statusline/n-1"), "GET", 404)), true, "another name or status is another kind");
-  assert.equal(kindOf(at("https://laye.ground.institute/a2a/Vision/tasks/bdbe"), "GET", 404), "GET laye.ground.institute/a2a/:name/tasks/:id 404");
-  assert.equal(kindOf(at("https://laye.ground.institute/a2a/Vision/message:send"), "POST", 200), "POST laye.ground.institute/a2a/:name/message:send 200");
-});
