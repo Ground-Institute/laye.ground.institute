@@ -118,18 +118,18 @@ test("the same ask within KEPT_FOR is answered as before, without asking C again
   const kept = new Kept(() => now);
   const ask = (auth) => new Request("https://laye.ground.institute/am/statusline/n-1", { headers: auth ? { Authorization: auth } : {} });
   const key = Kept.key(ask("Bearer a"), "Bearer a");
-  assert.equal(kept.get(key), null);
+  assert.equal(await kept.get(key), null);
   const given = await kept.keep(key, Response.json({ said: 1 }, { status: 200 }));
   assert.deepEqual(await given.json(), { said: 1 });
   now = KEPT_FOR - 1;
-  const again = kept.get(key);
+  const again = await kept.get(key);
   assert.equal(again.status, 200);
   assert.equal(again.headers.get(KEPT), String(KEPT_FOR - 1), "a kept answer says it was kept, and since when");
   assert.equal(given.headers.get(KEPT), null, "C's own answer does not");
   assert.deepEqual(await again.json(), { said: 1 });
-  assert.equal(kept.get(Kept.key(ask("Bearer b"), "Bearer b")), null, "who asked is part of the ask");
+  assert.equal(await kept.get(Kept.key(ask("Bearer b"), "Bearer b")), null, "who asked is part of the ask");
   now = KEPT_FOR;
-  assert.equal(kept.get(key), null, "after KEPT_FOR C is asked again");
+  assert.equal(await kept.get(key), null, "after KEPT_FOR C is asked again");
 });
 
 test("a signed ask is kept by who signed it, and one that does not verify for no one", async () => {
@@ -144,5 +144,35 @@ test("a signed ask is kept by who signed it, and one that does not verify for no
   assert.equal(Kept.key(ask, null), null);
   const answered = Response.json({ said: 1 });
   assert.equal(await kept.keep(null, answered), answered, "kept for no one, answered as it came");
-  assert.equal(kept.get(null), null);
+  assert.equal(await kept.get(null), null);
+});
+
+// "c should not care about a bad sender"
+test("what one machine kept, another machine of the data centre gives without asking C", async () => {
+  let now = 0;
+  const store = new Map();
+  const shared = { match: async (r) => store.get(r.url)?.clone() ?? undefined, put: async (r, res) => void store.set(r.url, res) };
+  const one = new Kept(() => now, shared);
+  const other = new Kept(() => now, shared);
+  const key = Kept.key(new Request("https://c.sbvh.nl/am/statusline/n-1"), "signed did:key:a");
+  await one.keep(key, Response.json({ said: 1 }, { headers: { "x-c-hands-on": "1" } }));
+  now = 1_000;
+  const given = await other.get(key);
+  assert.equal(given.headers.get(KEPT), "1000");
+  assert.equal(given.headers.get("x-c-hands-on"), "1");
+  assert.equal(given.headers.get("cache-control"), null, "how long it is kept is the cache's, not the asker's");
+  assert.deepEqual(await given.json(), { said: 1 });
+  assert.equal(await other.get(Kept.key(new Request("https://c.sbvh.nl/am/statusline/n-1"), "signed did:key:b")), null, "nobody else's");
+  now = KEPT_FOR;
+  assert.equal(await new Kept(() => now, shared).get(key), null, "after KEPT_FOR C is asked again");
+});
+
+test("what the shared cache fails at is reported, and the asker answered anyway", async () => {
+  const failures = [];
+  const broken = { match: async () => { throw new Error("no match"); }, put: async () => { throw new Error("no put"); } };
+  const kept = new Kept(() => 0, broken, (why) => failures.push(String(why)));
+  const key = Kept.key(new Request("https://c.sbvh.nl/am/statusline/n-2"), "");
+  assert.deepEqual(await (await kept.keep(key, Response.json({ said: 2 }))).json(), { said: 2 });
+  assert.equal(await new Kept(() => 0, broken, (why) => failures.push(String(why))).get(key), null);
+  assert.deepEqual(failures, ["Error: no put", "Error: no match"]);
 });

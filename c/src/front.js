@@ -127,14 +127,20 @@ export class NotHeld {
 // 「[Opus 5.5] waking C's Durable Object, so the same ask over and over is one ask of it.」
 export const KEPT_FOR = 5_000;
 export const KEPT = "x-c-kept";
+const KEPT_AT = "x-c-kept-at";
 
 export function keeps(url, method) {
   return method === "GET" && url.pathname !== "/laye/collected" && url.pathname !== WATCH;
 }
 
 export class Kept {
-  constructor(now = Date.now) {
+  // 「[Opus 5.5] shared: where every machine of a Cloudflare data centre keeps the same (caches.default),」
+  // 「[Opus 5.5] as this isolate's memory is only its own.」
+  // 「[Opus 5.5] failed: where what the shared cache failed at is reported; the asker is answered anyway.」
+  constructor(now = Date.now, shared = null, failed = () => {}) {
     this.now = now;
+    this.shared = shared;
+    this.failed = failed;
     this.answers = new Map();
   }
 
@@ -142,9 +148,23 @@ export class Kept {
     return who === null ? null : `${request.url}\n${who}`;
   }
 
-  get(key) {
+  // 「[Opus 5.5] Where a kept answer is in the shared cache: at the asked name, by the key's digest.」
+  static async at(key) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+    const hex = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return new Request(`${new URL(key.split("\n")[0]).origin}/.c-kept/${hex}`);
+  }
+
+  async get(key) {
     if (key === null) return null;
-    const kept = this.answers.get(key);
+    let kept = this.answers.get(key);
+    if (kept === undefined && this.shared) {
+      const found = await this.shared.match(await Kept.at(key)).catch((why) => void this.failed(why));
+      if (found) {
+        const headers = [...found.headers].filter(([name]) => name !== KEPT_AT && name !== "cache-control");
+        kept = { at: Number(found.headers.get(KEPT_AT)), status: found.status, headers, body: await found.arrayBuffer() };
+      }
+    }
     if (kept === undefined) return null;
     if (this.now() - kept.at >= KEPT_FOR) {
       this.answers.delete(key);
@@ -162,6 +182,12 @@ export class Kept {
     if (this.answers.size >= MOST_REMEMBERED) this.answers.clear();
     const kept = { at: this.now(), status: answered.status, headers: [...answered.headers], body };
     this.answers.set(key, kept);
+    if (this.shared) {
+      const headers = new Headers(kept.headers);
+      headers.set(KEPT_AT, String(kept.at));
+      headers.set("cache-control", `max-age=${KEPT_FOR / 1000}`);
+      await this.shared.put(await Kept.at(key), new Response(body, { status: kept.status, headers })).catch((why) => this.failed(why));
+    }
     return new Response(body, { status: kept.status, headers: kept.headers });
   }
 }
