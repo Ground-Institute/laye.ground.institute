@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, KEPT_FOR, Kept, whoAsks, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, KEPT, KEPT_FOR, Kept, whoAsks, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -124,6 +124,8 @@ test("the same ask within KEPT_FOR is answered as before, without asking C again
   now = KEPT_FOR - 1;
   const again = kept.get(key);
   assert.equal(again.status, 200);
+  assert.equal(again.headers.get(KEPT), String(KEPT_FOR - 1), "a kept answer says it was kept, and since when");
+  assert.equal(given.headers.get(KEPT), null, "C's own answer does not");
   assert.deepEqual(await again.json(), { said: 1 });
   assert.equal(kept.get(Kept.key(ask("Bearer b"), "Bearer b")), null, "who asked is part of the ask");
   now = KEPT_FOR;

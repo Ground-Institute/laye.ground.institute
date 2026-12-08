@@ -126,6 +126,7 @@ export class NotHeld {
 // 「[Opus 5.5] asked and who asked it: asked again within it, the same answer is given without」
 // 「[Opus 5.5] waking C's Durable Object, so the same ask over and over is one ask of it.」
 export const KEPT_FOR = 5_000;
+export const KEPT = "x-c-kept";
 
 export function keeps(url, method) {
   return method === "GET" && url.pathname !== "/laye/collected" && url.pathname !== WATCH;
@@ -149,7 +150,10 @@ export class Kept {
       this.answers.delete(key);
       return null;
     }
-    return new Response(kept.body, { status: kept.status, headers: kept.headers });
+    // 「[Opus 5.5] Said on the answer: KEPT, and how long ago C answered it, so it can be seen live.」
+    const headers = new Headers(kept.headers);
+    headers.set(KEPT, String(this.now() - kept.at));
+    return new Response(kept.body, { status: kept.status, headers });
   }
 
   async keep(key, answered) {
