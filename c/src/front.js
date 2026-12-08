@@ -108,3 +108,16 @@ export async function ownFailure(answered) {
 export function cAnswered(answered) {
   return !answered.headers.has(HANDS_ON) && answered.status < 500;
 }
+
+// "C being up matters"
+// "a bad sender should not be able to echaust the free tier,"
+// "like, duh, those will occur, many many many times over, and C should not care about bad senders, "
+// "period."
+// "nto the clients responsibility to play nice"
+// 「[Opus 5.5] What C asked itself and handed on says so with HANDS_ON: the laye behind C」
+// 「[Opus 5.5] answers it without asking C again, so C is asked it once.」
+export function handedOnByC(request) {
+  const headers = new Headers(request.headers);
+  headers.set(HANDS_ON, "1");
+  return new Request(request, { headers });
+}

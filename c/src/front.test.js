@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, askedOfC, cAnswered, events, handedOn, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
+import { HANDS_ON, askedOfC, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -106,4 +106,22 @@ test("C down is no answer: what C failed at, the laye behind C is asked", () => 
   assert.equal(cAnswered(new Response("{}", { status: 503 })), false);
   assert.equal(cAnswered(new Response("{}", { status: 500 })), false);
   assert.equal(cAnswered(new Response("", { status: 404, headers: { [HANDS_ON]: "1" } })), false);
+});
+
+// "C being up matters"
+// "a bad sender should not be able to echaust the free tier,"
+// "like, duh, those will occur, many many many times over, and C should not care about bad senders, "
+// "period."
+// "nto the clients responsibility to play nice"
+test("what C handed on says so, whole, so the laye behind C does not ask C again", async () => {
+  const asked = new Request("https://laye.ground.institute/am/statusline/n-1", {
+    method: "POST",
+    headers: { Authorization: "Signed x" },
+    body: "said",
+  });
+  const on = handedOnByC(asked);
+  assert.equal(on.headers.get(HANDS_ON), "1");
+  assert.equal(on.headers.get("Authorization"), "Signed x");
+  assert.equal(on.url, asked.url);
+  assert.equal(await on.text(), "said");
 });
