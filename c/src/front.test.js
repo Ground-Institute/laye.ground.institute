@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, KEPT_FOR, Kept, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, KEPT_FOR, Kept, whoAsks, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -117,7 +117,7 @@ test("the same ask within KEPT_FOR is answered as before, without asking C again
   let now = 0;
   const kept = new Kept(() => now);
   const ask = (auth) => new Request("https://laye.ground.institute/am/statusline/n-1", { headers: auth ? { Authorization: auth } : {} });
-  const key = Kept.key(ask("Bearer a"));
+  const key = Kept.key(ask("Bearer a"), "Bearer a");
   assert.equal(kept.get(key), null);
   const given = await kept.keep(key, Response.json({ said: 1 }, { status: 200 }));
   assert.deepEqual(await given.json(), { said: 1 });
@@ -125,7 +125,22 @@ test("the same ask within KEPT_FOR is answered as before, without asking C again
   const again = kept.get(key);
   assert.equal(again.status, 200);
   assert.deepEqual(await again.json(), { said: 1 });
-  assert.equal(kept.get(Kept.key(ask("Bearer b"))), null, "who asked is part of the ask");
+  assert.equal(kept.get(Kept.key(ask("Bearer b"), "Bearer b")), null, "who asked is part of the ask");
   now = KEPT_FOR;
   assert.equal(kept.get(key), null, "after KEPT_FOR C is asked again");
+});
+
+test("a signed ask is kept by who signed it, and one that does not verify for no one", async () => {
+  const signerOf = (authorization) => ({ "Signed one": "did:key:a", "Signed two": "did:key:a" })[authorization] || null;
+  assert.equal(whoAsks("Signed one", signerOf), "signed did:key:a");
+  assert.equal(whoAsks("Signed two", signerOf), whoAsks("Signed one", signerOf), "a fresh signature by the same key is the same asker");
+  assert.equal(whoAsks("Signed forged", signerOf), null);
+  assert.equal(whoAsks("Bearer s", signerOf), "Bearer s");
+  assert.equal(whoAsks(null, signerOf), "");
+  const kept = new Kept(() => 0);
+  const ask = new Request("https://c.sbvh.nl/am/statusline/n-1");
+  assert.equal(Kept.key(ask, null), null);
+  const answered = Response.json({ said: 1 });
+  assert.equal(await kept.keep(null, answered), answered, "kept for no one, answered as it came");
+  assert.equal(kept.get(null), null);
 });

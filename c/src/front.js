@@ -137,11 +137,12 @@ export class Kept {
     this.answers = new Map();
   }
 
-  static key(request) {
-    return `${request.url}\n${request.headers.get("Authorization") || ""}`;
+  static key(request, who) {
+    return who === null ? null : `${request.url}\n${who}`;
   }
 
   get(key) {
+    if (key === null) return null;
     const kept = this.answers.get(key);
     if (kept === undefined) return null;
     if (this.now() - kept.at >= KEPT_FOR) {
@@ -152,10 +153,21 @@ export class Kept {
   }
 
   async keep(key, answered) {
+    if (key === null) return answered;
     const body = await answered.arrayBuffer();
     if (this.answers.size >= MOST_REMEMBERED) this.answers.clear();
     const kept = { at: this.now(), status: answered.status, headers: [...answered.headers], body };
     this.answers.set(key, kept);
     return new Response(body, { status: kept.status, headers: kept.headers });
   }
+}
+
+// 「[Opus 5.5] Who asks, as C's answer depends on it: a signed ask by who signed it, as C's Durable」
+// 「[Opus 5.5] Object reads it (signerOf, src/lib.rs AtC.signer), since each signature is made fresh;」
+// 「[Opus 5.5] any other by what it bears. A signature that does not verify is kept for no one: null.」
+export function whoAsks(authorization, signerOf) {
+  if (!authorization) return "";
+  if (!authorization.startsWith("Signed ")) return authorization;
+  const signer = signerOf(authorization);
+  return signer ? `signed ${signer}` : null;
 }
