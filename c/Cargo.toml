@@ -13,11 +13,11 @@ license = "MIT"
 crate-type = ["cdylib"]
 
 [dependencies]
-laye-net = { git = "https://github.com/Ground-Institute/laye", rev = "86f530aa70fcdd54999848f6d2e9e1c0e9cafec9" }
-laye-me = { git = "https://github.com/Ground-Institute/laye", rev = "86f530aa70fcdd54999848f6d2e9e1c0e9cafec9" }
+laye-net = { git = "https://github.com/Ground-Institute/laye", rev = "1f3370422722b9bdd79652f643a1b473c80a5eb0" }
+laye-me = { git = "https://github.com/Ground-Institute/laye", rev = "1f3370422722b9bdd79652f643a1b473c80a5eb0" }
 # "so comms stay online, even when working on a QNTX heavily"
 # 「[Opus 5.5] What is said, kept by C as laye-front keeps it (src/kept.rs).」
-laye-said = { git = "https://github.com/Ground-Institute/laye", rev = "86f530aa70fcdd54999848f6d2e9e1c0e9cafec9" }
+laye-said = { git = "https://github.com/Ground-Institute/laye", rev = "1f3370422722b9bdd79652f643a1b473c80a5eb0" }
 # "how are we treating error's ? is any of it in line with the recent sacred-error work ?"
 # 「[Opus 5.5] The same rev laye's crates take, so laye's Errors and C's are one type.」
 sacred-error = { git = "https://github.com/teranos/sacred-error", rev = "99ba2a22e9c88c2fe8f5c30846cd4d05eaeac054" }
