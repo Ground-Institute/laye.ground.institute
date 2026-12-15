@@ -8,7 +8,10 @@ The [[laye]] [[Network protocol|network]]- and [[AI protocol]]
 
 [[A2A]]-native
 
-Governed by [[laye.pbt]]
+Governed by [[laye.pbt]] 
+
+
+on [[Cloudflare]]
 ## The LGI stories, in the owner's words
 
 1. the story of the one who administers laye.ground.institute (lgi)
