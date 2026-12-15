@@ -71,3 +71,8 @@ Of what was said on 2026-11-26:
 
 - [x] `P2P2A2A_A_005_05` C has one deployer: Ground-Institute/laye.ground.institute, on a push to main. laye's `c-stack` deploys it no longer.
   Proof: laye's workflow `c` is disabled (Ground-Institute/laye#34), and C's running version is what main deployed on 2026-11-26 17:59 UTC.
+
+The [[laye]] [[Network protocol|network]]- and [[AI protocol]]
+
+[[A2A]]-native
+
