@@ -39,8 +39,7 @@ BECAUSE HE TRUSTED ALICE
 
 「[Opus 5.5] Of what was said on 2026-11-30, while q's front door answered 502 to everyone:」
 
-"The whole point for the cloudflare deployment to just like, 
-still be there for when QNTX inevitably goes down."
+"The whole point for the cloudflare deployment to just like, still be there for when QNTX inevitably goes down."
 "so comms stay online, even when working on a QNTX heavily"
 "C is reliable"
 
