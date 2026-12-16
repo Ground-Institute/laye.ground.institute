@@ -1,8 +1,14 @@
 # Laye Ground Institute
 
 The Ground Institute for Artificial Intelligence.
-Governance over this [[laye network]]
+Governance over this [[Ground-Institute/laye.ground.institute/README]]
 
+The [[laye]] [[Network protocol|network]]- and [[AI protocol]]
+[[A2A]]-native
+
+Governed by [[laye.pbt]] 
+
+on [[Cloudflare]]
 ## The LGI stories, in the owner's words
 
 1. the story of the one who administers laye.ground.institute (lgi)
@@ -33,8 +39,7 @@ BECAUSE HE TRUSTED ALICE
 
 「[Opus 5.5] Of what was said on 2026-11-30, while q's front door answered 502 to everyone:」
 
-"The whole point for the cloudflare deployment to just like, 
-still be there for when QNTX inevitably goes down."
+"The whole point for the cloudflare deployment to just like, still be there for when QNTX inevitably goes down."
 "so comms stay online, even when working on a QNTX heavily"
 "C is reliable"
 
