@@ -5,7 +5,6 @@ Governance over this [[Ground-Institute/laye.ground.institute/README]]
 
 
 The [[laye]] [[Network protocol|network]]- and [[AI protocol]]
-
 [[A2A]]-native
 
 Governed by [[laye.pbt]] 
