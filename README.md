@@ -3,12 +3,10 @@
 The Ground Institute for Artificial Intelligence.
 Governance over this [[Ground-Institute/laye.ground.institute/README]]
 
-
 The [[laye]] [[Network protocol|network]]- and [[AI protocol]]
 [[A2A]]-native
 
 Governed by [[laye.pbt]] 
-
 
 on [[Cloudflare]]
 ## The LGI stories, in the owner's words
