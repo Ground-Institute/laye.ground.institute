@@ -132,7 +132,7 @@ const IMPORTED: [&str; 6] = [
 const EXPORTED: [&str; 3] = ["/admitted/", "/names/", "/named/"];
 
 /// 「[Opus 5.5] What a person does with what waits for an agent.」
-const ACTS: [&str; 5] = ["release", "hold", "later", "cancel", "edit"];
+const ACTS: [&str; 6] = ["release", "into", "hold", "later", "cancel", "edit"];
 
 /// 「[Opus 5.5] Whether C answers this request itself; None goes on.」
 pub fn asked<'a>(method: &str, path: &'a str) -> Option<Asked<'a>> {
@@ -966,6 +966,32 @@ mod tests {
         // 「[Fable 5.2] What went begins with who let it go and where they pressed: here, ag.」
         assert!(news.contains("ROOT released this to you from ag: "), "{news}");
         assert!(!news.contains("No person said any of it"), "{news}");
+
+        // "so, if i pdk fork Cumulus, the new session would be eligible to receive Cumulus's messages, even though it's name may not be Cumulus."
+        // "i want things that are overdue like that to still end up in ag for me to release when i start that session again"
+        // 「[Fable 5.2] Slate did not take it in the day it stood on the row: it waits again, and goes」
+        // 「[Fable 5.2] into another session of the person's as they press it there.」
+        let day = 24 * 3600;
+        assert_eq!(held.waits_again(NOW + day - 1).await, (0, vec![]));
+        assert_eq!(held.waits_again(NOW + day).await, (1, vec![]));
+        let into = format!(r#"{{"to":"{}","into":"{}"}}"#, did_of(&slate), did_of(&alder));
+        let pressed = || asked("POST", "/laye/collected/into").expect("C does not know a release into another session");
+        // 「[Fable 5.2] Not into a key nobody of the person's admitted.」
+        assert!(matches!(
+            person_answer(&held, pressed(), &who, into.as_bytes(), NOW + day).await,
+            Answer::Failed(..)
+        ));
+        let form = format!("did={}&label=Alder", did_of(&alder).replace(':', "%3A"));
+        answer(&held, &names, Asked::Admit, &did_of(&yes), form.as_bytes(), NOW + day).await;
+        let Answer::Said(200, _) =
+            person_answer(&held, pressed(), &who, into.as_bytes(), NOW + day).await
+        else {
+            panic!("the person's release into another session was not done");
+        };
+        let news = kept.under(laye_said::collected::NEWS).await.unwrap();
+        assert_eq!(news.len(), 1);
+        let news: serde_json::Value = serde_json::from_slice(&news[0].1.value).unwrap();
+        assert_eq!(news["did"], did_of(&alder));
 
         // "why cant i deny it"
         // 「[Opus 5.5] A press on a collection C does not hold goes on to the laye behind C, though」

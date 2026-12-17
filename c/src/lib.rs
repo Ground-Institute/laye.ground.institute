@@ -209,6 +209,18 @@ impl Peer {
             asked,
             said::Asked::Send { .. } | said::Asked::Received { .. } | said::Asked::Import
         );
+        // "i want things that are overdue like that to still end up in ag for me to release when i start that session again"
+        // 「[Fable 5.2] C has no clock of its own. As a machine reads its row, what nobody took waits」
+        // 「[Fable 5.2] again, and whoever watches is handed it.」
+        if matches!(asked, said::Asked::Row) {
+            let (again, not) = held.waits_again(now).await;
+            for why in not {
+                console_error!("what nobody took does not wait again: {why}");
+            }
+            if again > 0 {
+                self.tell_watchers(&held).await;
+            }
+        }
         let answer = said::answer(&held, &names, asked, &signed.subject, &body, now).await;
         // "the receiver should be able to deal with not nice callers"
         // 「[Opus 5.5] Only what C answers is taken, before the answer leaves: no other request is」
