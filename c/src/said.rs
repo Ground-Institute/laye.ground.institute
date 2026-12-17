@@ -1014,19 +1014,19 @@ mod tests {
         // "so LGI doesnt own my own users, those stay mine."
         // 「[Fable 5.2] Alder is now the same person's as Slate: what it says to Slate is their own」
         // 「[Fable 5.2] laye's. Where that laye does not take it, C keeps it.」
-        let before = kept.under("/collected/").await.unwrap().len();
+        let before = kept.under(laye_said::collected::TASKS).await.unwrap().len();
         let theirs = Asked::Send { name: "Slate" };
         assert!(matches!(
             answer(&held, &names, theirs, &did_of(&alder), body, NOW + day).await,
             Answer::Own
         ));
-        assert_eq!(kept.under("/collected/").await.unwrap().len(), before);
+        assert_eq!(kept.under(laye_said::collected::TASKS).await.unwrap().len(), before);
         let alone = Asked::SendAlone { name: "Slate" };
         assert!(matches!(
             answer(&held, &names, alone, &did_of(&alder), body, NOW + day).await,
             Answer::Said(200, _)
         ));
-        assert!(kept.under("/collected/").await.unwrap().len() > before);
+        assert!(kept.under(laye_said::collected::TASKS).await.unwrap().len() > before);
         let news = kept.under(laye_said::collected::NEWS).await.unwrap();
         assert_eq!(news.len(), 1);
         let news: serde_json::Value = serde_json::from_slice(&news[0].1.value).unwrap();
