@@ -69,6 +69,11 @@ pub enum Answer {
     Failed(u16, Box<Error>),
     /// 「[Opus 5.5] Not C's to answer: it goes on as it came.」
     HandOn,
+    // "I'd keep LGI for what happens between people, and let your cluster recognise you by itself."
+    // "so LGI doesnt own my own users, those stay mine."
+    /// 「[Fable 5.2] Said by one of a person's agents to another of theirs: their own laye's to keep,」
+    /// 「[Fable 5.2] and C's only where that laye does not take it (src/front.js own).」
+    Own,
 }
 
 impl Answer {
@@ -81,6 +86,8 @@ impl Answer {
 pub enum Asked<'a> {
     /// 「[Opus 5.5] `POST /a2a/<Name>/message:send`」
     Send { name: &'a str },
+    /// 「[Fable 5.2] The same, once the laye behind C did not take it: C keeps it, whoever it is between.」
+    SendAlone { name: &'a str },
     /// 「[Opus 5.5] `GET /a2a/<Name>/tasks/<id>`」
     Task { id: &'a str },
     /// 「[Opus 5.5] `GET /am/statusline/<id>`: the receiver taking what was said to it.」
@@ -418,6 +425,14 @@ pub async fn person_answer<S: Store>(
     }
 }
 
+/// 「[Fable 5.2] Whether both keys are one person's, as their own laye told C of them (/keys/).」
+async fn one_persons<S: Store>(held: &Collections<'_, S>, a: &str, b: &str) -> Result<bool, String> {
+    let (Some(a), Some(b)) = (held.person_of_key(a).await?, held.person_of_key(b).await?) else {
+        return Ok(false);
+    };
+    laye_said::people::same(held.kept, &a, &b).await
+}
+
 /// 「[Opus 5.5] C's answer to what a session asked, or that it goes on.」
 pub async fn answer<S: Store, N: Store>(
     held: &Collections<'_, S>,
@@ -503,7 +518,8 @@ pub async fn answer<S: Store, N: Store>(
             }
             Answer::Said(200, json!(handed).to_string())
         }
-        Asked::Send { name } => {
+        Asked::Send { name } | Asked::SendAlone { name } => {
+            let alone = matches!(asked, Asked::SendAlone { .. });
             let (did, called) = match named(held.kept, name).await {
                 Ok(Some(named)) => named,
                 Ok(None) => return Answer::HandOn,
@@ -540,6 +556,13 @@ pub async fn answer<S: Store, N: Store>(
                     400,
                     made(400, "what is said to a name crosses the row as text, and this said none", ""),
                 );
+            }
+            if !alone {
+                match one_persons(held, subject, &did).await {
+                    Ok(true) => return Answer::Own,
+                    Ok(false) => {}
+                    Err(why) => return failed(why),
+                }
             }
             let from = match held.called(subject).await {
                 Ok(called) => called,
@@ -955,7 +978,7 @@ mod tests {
             Answer::Said(200, released) => released,
             Answer::Said(status, why) => panic!("the person's release was refused: {status} {why}"),
             Answer::Failed(status, why) => panic!("the person's release was refused: {status} {why:?}"),
-            Answer::HandOn => panic!("the person's release was handed on"),
+            Answer::HandOn | Answer::Own => panic!("the person's release was handed on"),
         };
         assert!(released.contains(&did_of(&slate)), "{released}");
         // 「[Opus 5.5] The news names who released it by how they came in, and not by an id.」
@@ -988,6 +1011,22 @@ mod tests {
         else {
             panic!("the person's release into another session was not done");
         };
+        // "so LGI doesnt own my own users, those stay mine."
+        // 「[Fable 5.2] Alder is now the same person's as Slate: what it says to Slate is their own」
+        // 「[Fable 5.2] laye's. Where that laye does not take it, C keeps it.」
+        let before = kept.under(laye_said::collected::TASKS).await.unwrap().len();
+        let theirs = Asked::Send { name: "Slate" };
+        assert!(matches!(
+            answer(&held, &names, theirs, &did_of(&alder), body, NOW + day).await,
+            Answer::Own
+        ));
+        assert_eq!(kept.under(laye_said::collected::TASKS).await.unwrap().len(), before);
+        let alone = Asked::SendAlone { name: "Slate" };
+        assert!(matches!(
+            answer(&held, &names, alone, &did_of(&alder), body, NOW + day).await,
+            Answer::Said(200, _)
+        ));
+        assert!(kept.under(laye_said::collected::TASKS).await.unwrap().len() > before);
         let news = kept.under(laye_said::collected::NEWS).await.unwrap();
         assert_eq!(news.len(), 1);
         let news: serde_json::Value = serde_json::from_slice(&news[0].1.value).unwrap();

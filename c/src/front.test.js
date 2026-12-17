@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HANDS_ON, KEPT, KEPT_FOR, Kept, whoAsks, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { ALONE, own, HANDS_ON, KEPT, KEPT_FOR, Kept, whoAsks, NOT_HELD_FOR, NotHeld, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 const LAYE = "laye.ground.institute";
 const at = (href) => new URL(href);
@@ -175,4 +175,20 @@ test("what the shared cache fails at is reported, and the asker answered anyway"
   assert.deepEqual(await (await kept.keep(key, Response.json({ said: 2 }))).json(), { said: 2 });
   assert.equal(await new Kept(() => 0, broken, (why) => failures.push(String(why))).get(key), null);
   assert.deepEqual(failures, ["Error: no put", "Error: no match"]);
+});
+
+// "so LGI doesnt own my own users, those stay mine."
+// "so comms stay online, even when working on a QNTX heavily"
+test("what a person's own agents say is their own laye's, and C's when that laye does not take it", async () => {
+  const said = () => new Request(`https://${LAYE}/a2a/Slate/message:send`, { method: "POST", body: "the build on k is red" });
+  const atC = async (r) => new Response(`C kept ${await r.text()}`, { headers: { alone: r.headers.get(ALONE) } });
+  const took = await own(said(), async (r) => new Response(`theirs kept ${await r.text()} ${r.headers.get(HANDS_ON)}`), () => assert.fail("C was asked again"));
+  assert.equal(await took.text(), "theirs kept the build on k is red 1");
+  const down = async (r) => { await r.text(); throw new Error("connection refused"); };
+  const answers = (status) => async () => new Response("no", { status });
+  for (const behind of [down, answers(502), answers(404)]) {
+    const kept = await own(said(), behind, atC);
+    assert.equal(kept.headers.get("alone"), "1");
+    assert.equal(await kept.text(), "C kept the build on k is red");
+  }
 });

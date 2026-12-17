@@ -14,7 +14,7 @@ import { DurableObject } from "cloudflare:workers";
 // "but these are' layes' what  if laye adds another one"
 // 「[Opus 5.5] What at laye's name is C's, as laye names it once (laye-said at_c, src/lib.rs AtC).」
 import { AtC, Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, Kept, NotHeld, keeps, whoAsks, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { HANDS_ON, WATCH, own, Kept, NotHeld, keeps, whoAsks, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -204,6 +204,7 @@ async function answer(request, env) {
         return Response.json(merged(await answered.json(), await behind.json()));
       }
       if (cAnswered(answered)) return keeps(url, request.method) ? kept.keep(key, answered) : answered;
+      if (answered.headers.get(HANDS_ON) === "own") return own(asIt, (on) => fetch(on), (again) => peer.fetch(again));
       if (once && answered.headers.has(HANDS_ON)) notHeld.add(url.href);
       return fetch(handedOnByC(asIt));
     }

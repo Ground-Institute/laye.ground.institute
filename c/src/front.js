@@ -76,6 +76,20 @@ export function cAnswered(answered) {
   return !answered.headers.has(HANDS_ON) && answered.status < 500;
 }
 
+// "so LGI doesnt own my own users, those stay mine."
+// "so comms stay online, even when working on a QNTX heavily"
+// 「[Fable 5.2] What one of a person's agents says to another is their own laye's to keep: C says so」
+// 「[Fable 5.2] with HANDS_ON "own" (src/said.rs Own). Where that laye does not take it, down or not」
+// 「[Fable 5.2] knowing the name, C is asked again with ALONE, and keeps it.」
+export const ALONE = "x-c-alone";
+
+export async function own(asIt, behind, atC) {
+  const again = new Request(asIt.clone());
+  again.headers.set(ALONE, "1");
+  const taken = await behind(handedOnByC(asIt)).catch(() => null);
+  return taken && taken.ok ? taken : atC(again);
+}
+
 // "a bad sender should not be able to echaust the free tier,"
 // "C being up matters"
 // "like, duh, those will occur, many many many times over, and C should not care about bad senders, "

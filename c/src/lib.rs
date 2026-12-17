@@ -24,6 +24,9 @@ mod said;
 /// 「[Opus 5.5] answer: src/sentry.js hands it on, as it came, to the laye behind C.」
 const HANDS_ON: &str = "x-c-hands-on";
 
+/// 「[Fable 5.2] Set by src/sentry.js on what the laye behind C did not take: C keeps it.」
+const ALONE: &str = "x-c-alone";
+
 const IDENTIFY: &str = "/laye/1.0.0";
 
 // "but these are' layes' what  if laye adds another one"
@@ -156,7 +159,7 @@ impl Peer {
                 .as_deref()
                 .and_then(|a| a.strip_prefix("Bearer "))
             else {
-                return handed_on();
+                return handed_on("1");
             };
             let from = self.env.var("SESSIONS_FROM")?.to_string();
             let who = match said::who_bears(bearer.trim(), &from, now) {
@@ -182,9 +185,10 @@ impl Peer {
             match said::signer(&kept, authorization.as_deref(), &origins, now).await {
                 Ok(Some(signed)) => signed,
                 // 「[Opus 5.5] No session signed it: the laye behind C reads it.」
-                Ok(None) => return handed_on(),
+                Ok(None) => return handed_on("1"),
                 Err(refused) => return answered(refused),
             };
+        let alone = req.headers().has(ALONE)?;
         let body = req.bytes().await?;
         let held = laye_said::collected::Collections {
             kept: &kept,
@@ -207,7 +211,10 @@ impl Peer {
         };
         let changes = matches!(
             asked,
-            said::Asked::Send { .. } | said::Asked::Received { .. } | said::Asked::Import
+            said::Asked::Send { .. }
+                | said::Asked::SendAlone { .. }
+                | said::Asked::Received { .. }
+                | said::Asked::Import
         );
         // "i want things that are overdue like that to still end up in ag for me to release when i start that session again"
         // 「[Fable 5.2] C has no clock of its own. As a machine reads its row, what nobody took waits」
@@ -221,6 +228,10 @@ impl Peer {
                 self.tell_watchers(&held).await;
             }
         }
+        let asked = match asked {
+            said::Asked::Send { name } if alone => said::Asked::SendAlone { name },
+            asked => asked,
+        };
         let answer = said::answer(&held, &names, asked, &signed.subject, &body, now).await;
         // "the receiver should be able to deal with not nice callers"
         // 「[Opus 5.5] Only what C answers is taken, before the answer leaves: no other request is」
@@ -297,7 +308,8 @@ fn answered(answer: said::Answer) -> Result<Response> {
             Ok(resp)
         }
         said::Answer::Failed(status, error) => failure(status, *error),
-        said::Answer::HandOn => handed_on(),
+        said::Answer::HandOn => handed_on("1"),
+        said::Answer::Own => handed_on("own"),
     }
 }
 
@@ -309,9 +321,9 @@ fn failure(status: u16, error: sacred_error::Error) -> Result<Response> {
 }
 
 /// 「[Opus 5.5] C does not answer this: src/sentry.js hands it on as it came.」
-fn handed_on() -> Result<Response> {
+fn handed_on(whose: &str) -> Result<Response> {
     let mut resp = Response::error("not C's to answer", 404)?;
-    resp.headers_mut().set(HANDS_ON, "1")?;
+    resp.headers_mut().set(HANDS_ON, whose)?;
     Ok(resp)
 }
 
