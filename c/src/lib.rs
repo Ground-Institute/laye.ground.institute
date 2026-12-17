@@ -27,6 +27,9 @@ const HANDS_ON: &str = "x-c-hands-on";
 /// 「[Fable 5.2] Set by src/sentry.js on what the laye behind C did not take: C keeps it.」
 const ALONE: &str = "x-c-alone";
 
+/// 「[Fable 5.2] On C's answer to a send it kept: why it was C's to keep (src/said.rs between).」
+const KEPT_WHY: &str = "x-c-kept-why";
+
 const IDENTIFY: &str = "/laye/1.0.0";
 
 // "but these are' layes' what  if laye adds another one"
@@ -232,6 +235,10 @@ impl Peer {
             said::Asked::Send { name } if alone => said::Asked::SendAlone { name },
             asked => asked,
         };
+        let sent_to = match asked {
+            said::Asked::Send { name } | said::Asked::SendAlone { name } => Some(name),
+            _ => None,
+        };
         let answer = said::answer(&held, &names, asked, &signed.subject, &body, now).await;
         // "the receiver should be able to deal with not nice callers"
         // 「[Opus 5.5] Only what C answers is taken, before the answer leaves: no other request is」
@@ -246,7 +253,23 @@ impl Peer {
         if changes && matches!(answer, said::Answer::Said(200, _)) {
             self.tell_watchers(&held).await;
         }
-        answered(answer)
+        let why = match (sent_to, &answer) {
+            (Some(_), said::Answer::Said(200, _)) if alone => {
+                Some("their own laye did not take it".to_string())
+            }
+            (Some(name), said::Answer::Said(200, _)) => {
+                match said::kept_because(&held, name, &signed.subject).await {
+                    Ok(why) => why.map(str::to_string),
+                    Err(unread) => Some(format!("why was not read: {unread}")),
+                }
+            }
+            _ => None,
+        };
+        let mut resp = answered(answer)?;
+        if let Some(why) = why {
+            resp.headers_mut().set(KEPT_WHY, &why)?;
+        }
+        Ok(resp)
     }
 
     // "so comms stay online, even when working on a QNTX heavily"

@@ -14,7 +14,8 @@ import { DurableObject } from "cloudflare:workers";
 // "but these are' layes' what  if laye adds another one"
 // 「[Opus 5.5] What at laye's name is C's, as laye names it once (laye-said at_c, src/lib.rs AtC).」
 import { AtC, Peer as RustPeer } from "../build/index.js";
-import { HANDS_ON, WATCH, own, Kept, NotHeld, keeps, whoAsks, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
+import { getActiveSpan } from "@sentry/cloudflare";
+import { HANDS_ON, KEPT_WHY, WATCH, own, Kept, NotHeld, keeps, whoAsks, cAnswered, events, handedOn, handedOnByC, merged, onTheRow, ownFailure, remembersNotHeld, rowAsJson } from "./front.js";
 
 // "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
 const reporting = (env) => ({ node: sentAs(env.NODE, "c"), dsn: env.SENTRY_DSN, environment: "c-stack", traces: 1.0, logs: true });
@@ -164,6 +165,15 @@ export default worker(reporting, {
   },
 });
 
+// "nothing you create is a black box"
+// 「[Fable 5.2] Where what was said is kept, and why C kept it, on the trace of the send.」
+function keptAt(where, why) {
+  const span = getActiveSpan();
+  if (!span) return;
+  span.setAttribute("said.kept_at", where);
+  if (why) span.setAttribute("said.kept_why", why);
+}
+
 async function answer(request, env) {
   const url = new URL(request.url);
   // "ok, so i want C to be the one"
@@ -204,7 +214,8 @@ async function answer(request, env) {
         return Response.json(merged(await answered.json(), await behind.json()));
       }
       if (cAnswered(answered)) return keeps(url, request.method) ? kept.keep(key, answered) : answered;
-      if (answered.headers.get(HANDS_ON) === "own") return own(asIt, (on) => fetch(on), (again) => peer.fetch(again));
+      if (answered.headers.get(HANDS_ON) === "own") return own(asIt, (on) => fetch(on), (again) => peer.fetch(again), keptAt);
+      if (answered.headers.has(KEPT_WHY)) keptAt("C", answered.headers.get(KEPT_WHY));
       if (once && answered.headers.has(HANDS_ON)) notHeld.add(url.href);
       return fetch(handedOnByC(asIt));
     }

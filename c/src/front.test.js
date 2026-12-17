@@ -182,13 +182,21 @@ test("what the shared cache fails at is reported, and the asker answered anyway"
 test("what a person's own agents say is their own laye's, and C's when that laye does not take it", async () => {
   const said = () => new Request(`https://${LAYE}/a2a/Slate/message:send`, { method: "POST", body: "the build on k is red" });
   const atC = async (r) => new Response(`C kept ${await r.text()}`, { headers: { alone: r.headers.get(ALONE) } });
-  const took = await own(said(), async (r) => new Response(`theirs kept ${await r.text()} ${r.headers.get(HANDS_ON)}`), () => assert.fail("C was asked again"));
+  const told = [];
+  const tell = (where, why) => told.push([where, why]);
+  const took = await own(said(), async (r) => new Response(`theirs kept ${await r.text()} ${r.headers.get(HANDS_ON)}`), () => assert.fail("C was asked again"), tell);
   assert.equal(await took.text(), "theirs kept the build on k is red 1");
   const down = async (r) => { await r.text(); throw new Error("connection refused"); };
   const answers = (status) => async () => new Response("no", { status });
   for (const behind of [down, answers(502), answers(404)]) {
-    const kept = await own(said(), behind, atC);
+    const kept = await own(said(), behind, atC, tell);
     assert.equal(kept.headers.get("alone"), "1");
     assert.equal(await kept.text(), "C kept the build on k is red");
   }
+  assert.deepEqual(told, [
+    ["their own laye", null],
+    ["C", "their own laye did not take it: Error: connection refused"],
+    ["C", "their own laye did not take it: it answered 502"],
+    ["C", "their own laye did not take it: it answered 404"],
+  ]);
 });
