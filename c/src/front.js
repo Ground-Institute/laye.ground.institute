@@ -83,11 +83,22 @@ export function cAnswered(answered) {
 // 「[Fable 5.2] knowing the name, C is asked again with ALONE, and keeps it.」
 export const ALONE = "x-c-alone";
 
-export async function own(asIt, behind, atC) {
+// 「[Fable 5.2] On C's answer to a send it kept: why it was C's to keep (src/said.rs between).」
+export const KEPT_WHY = "x-c-kept-why";
+
+// 「[Fable 5.2] said: told where what was said is kept, and when C kept it, why (src/sentry.js keptAt).」
+export async function own(asIt, behind, atC, said = () => {}) {
   const again = new Request(asIt.clone());
   again.headers.set(ALONE, "1");
-  const taken = await behind(handedOnByC(asIt)).catch(() => null);
-  return taken && taken.ok ? taken : atC(again);
+  let why = null;
+  const taken = await behind(handedOnByC(asIt)).catch((unreached) => void (why = String(unreached)));
+  if (taken && taken.ok) {
+    said("their own laye", null);
+    return taken;
+  }
+  const kept = await atC(again);
+  said("C", `their own laye did not take it: ${why ?? `it answered ${taken.status}`}`);
+  return kept;
 }
 
 // "a bad sender should not be able to echaust the free tier,"

@@ -425,12 +425,35 @@ pub async fn person_answer<S: Store>(
     }
 }
 
-/// 「[Fable 5.2] Whether both keys are one person's, as their own laye told C of them (/keys/).」
-async fn one_persons<S: Store>(held: &Collections<'_, S>, a: &str, b: &str) -> Result<bool, String> {
-    let (Some(a), Some(b)) = (held.person_of_key(a).await?, held.person_of_key(b).await?) else {
-        return Ok(false);
+// "nothing you create is a black box"
+/// 「[Fable 5.2] Why what `from` says to `to` is C's to keep, as their own laye told C of them」
+/// 「[Fable 5.2] (/keys/); None when both are one person's. On 2026-12-18 C kept what one of a」
+/// 「[Fable 5.2] person's agents said to another, and nothing said which of these it was.」
+pub async fn between<S: Store>(
+    held: &Collections<'_, S>,
+    from: &str,
+    to: &str,
+) -> Result<Option<&'static str>, String> {
+    let Some(from) = held.person_of_key(from).await? else {
+        return Ok(Some("C knows no person the sender's key is of"));
     };
-    laye_said::people::same(held.kept, &a, &b).await
+    let Some(to) = held.person_of_key(to).await? else {
+        return Ok(Some("C knows no person the receiver's key is of"));
+    };
+    Ok((!laye_said::people::same(held.kept, &from, &to).await?)
+        .then_some("the sender and the receiver are two people's"))
+}
+
+/// 「[Fable 5.2] The same, for the name a send was to.」
+pub async fn kept_because<S: Store>(
+    held: &Collections<'_, S>,
+    name: &str,
+    subject: &str,
+) -> Result<Option<&'static str>, String> {
+    match named(held.kept, name).await? {
+        Some((did, _)) => between(held, subject, &did).await,
+        None => Ok(None),
+    }
 }
 
 /// 「[Opus 5.5] C's answer to what a session asked, or that it goes on.」
@@ -558,9 +581,9 @@ pub async fn answer<S: Store, N: Store>(
                 );
             }
             if !alone {
-                match one_persons(held, subject, &did).await {
-                    Ok(true) => return Answer::Own,
-                    Ok(false) => {}
+                match between(held, subject, &did).await {
+                    Ok(None) => return Answer::Own,
+                    Ok(Some(_)) => {}
                     Err(why) => return failed(why),
                 }
             }
@@ -621,7 +644,7 @@ pub async fn answer<S: Store, N: Store>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Asked, Who, answer, asked, person_answer, signer, took, who_bears};
+    use super::{Answer, Asked, Who, answer, asked, between, person_answer, signer, took, who_bears};
     use crate::kept::Kept;
     use crate::kept::tests::Held;
     use laye_said::Store;
@@ -1014,6 +1037,11 @@ mod tests {
         // "so LGI doesnt own my own users, those stay mine."
         // 「[Fable 5.2] Alder is now the same person's as Slate: what it says to Slate is their own」
         // 「[Fable 5.2] laye's. Where that laye does not take it, C keeps it.」
+        assert_eq!(between(&held, &did_of(&alder), &did_of(&slate)).await.unwrap(), None);
+        assert_eq!(
+            between(&held, &did_of(&signs_in), &did_of(&slate)).await.unwrap(),
+            Some("C knows no person the sender's key is of")
+        );
         let before = kept.under(laye_said::collected::TASKS).await.unwrap().len();
         let theirs = Asked::Send { name: "Slate" };
         assert!(matches!(
